@@ -1,6 +1,6 @@
 # ContractLens
 
-> **Status: early development.** ContractLens can load and check OpenAPI documents, but it can't validate API responses yet. It is not published to npm.
+> **Status: early development.** ContractLens can load OpenAPI documents and find the part of the contract that applies to a response, but it can't check response bodies yet. It is not published to npm.
 
 ContractLens is a Node.js tool that will check whether real API responses match the API contract your team agreed on. The contract is written as an [OpenAPI](https://www.openapis.org/) document.
 
@@ -44,7 +44,9 @@ ContractLens only reports problems. It never changes your frontend or backend co
 
 ## What works today
 
-ContractLens can load an OpenAPI document, check it, and list the operations it defines. The package isn't published yet, but this is how it will be used:
+ContractLens can load an OpenAPI document, check it, and find the part of it that applies to an actual response. The package isn't published yet, but this is how it will be used.
+
+### Loading a document
 
 ```ts
 import { loadOpenApiDocument } from 'contractlens';
@@ -65,7 +67,7 @@ If you already have the document as an object, for example from `JSON.parse`, us
 - **File formats:** `.json`, `.yaml` and `.yml`. Syntax errors report their line and column.
 - **Versions:** OpenAPI 3.0 and 3.1. Swagger 2.0 documents are rejected with a suggestion to convert them.
 - **References:** `$ref` references inside the document are followed, including references to other references and schemas that refer to themselves.
-- **Checks:** ContractLens checks the parts of the document it relies on: the version, `info`, paths, operations, responses, media types and schemas. It reports every problem it finds, with its location:
+- **Checks:** ContractLens checks the parts of the document it relies on: the version, `info`, paths and their parameters, operations, responses, media types and schemas. It reports every problem it finds, with its location:
 
 ```text
 Invalid OpenAPI document "openapi.yaml": 3 problems found.
@@ -79,13 +81,54 @@ Not supported yet:
 - References to other files or URLs, such as `$ref: './schemas/doctor.yaml'`. Combine the files into a single document first.
 - OpenAPI 3.2.
 
+### Finding the contract for a response
+
+Give ContractLens the request's method and path, and the response's status code and content type. It finds the operation, the documented response, and the schema the response body must match:
+
+```ts
+import { loadOpenApiDocument, resolveResponse } from 'contractlens';
+
+const api = await loadOpenApiDocument('openapi.yaml');
+const result = resolveResponse(api, {
+  method: 'GET',
+  path: '/doctors/42',
+  status: 404,
+  contentType: 'application/json',
+});
+
+if (result.ok) {
+  console.log(result.operation.path); // /doctors/{doctorId}
+  console.log(result.pathParameters); // { doctorId: '42' }
+  console.log(result.response.statusCode); // 404
+  console.log(result.mediaType?.schema); // { '$ref': '#/components/schemas/Error' }
+} else {
+  console.log(result.reason, result.message);
+}
+```
+
+How matching works:
+
+- **Paths** are relative to the API's base URL, such as `/doctors/42`. Query strings are ignored. Fixed paths win over templated ones, so `/doctors/me` is matched before `/doctors/{doctorId}`.
+- **Methods** can be written in any letter case.
+- **Status codes** match an exact code such as `404` first, then a range such as `4XX`, then `default`.
+- **Content types** match an exact media type first, then a wildcard such as `image/*`, then `*/*`. Parameters such as `charset` are ignored. Without a content type, ContractLens uses the response's only media type, or else its only JSON media type.
+
+When nothing in the contract applies, `result.ok` is `false`, and `result.reason` and `result.message` explain why:
+
+```text
+path-not-found: The contract has no path that matches "/nurses".
+method-not-documented: The contract documents /doctors, but not for DELETE. Documented methods: GET, POST.
+status-not-documented: GET /doctors/{doctorId} doesn't document status 500. Documented: 200, 404.
+content-type-not-documented: The 200 response of GET /doctors/{doctorId} doesn't document the content type "text/html". Documented: application/json.
+```
+
+A fifth reason, `content-type-ambiguous`, means no content type was given and ContractLens can't tell which of the response's media types to use.
+
 ## Planned functionality
 
 None of these features exist yet.
 
-- Find the expected response schema for a request, including paths with parameters such as `/doctors/{id}`.
 - Detect missing properties, wrong data types and unexpected properties, including inside nested objects and arrays.
-- Check HTTP status codes and response content types.
 - Produce readable reports, plus JSON output for other tools.
 - Send configured HTTP requests to a running API and validate the responses.
 - A command-line tool.
@@ -97,7 +140,7 @@ None of these features exist yet.
 | ----- | ---------------------------------- | ----------- |
 | 1     | Project foundation                 | Done        |
 | 2     | OpenAPI document loading           | Done        |
-| 3     | API contract resolver              | Not started |
+| 3     | API contract resolver              | Done        |
 | 4     | Core response validation engine    | Not started |
 | 5     | Validation report engine           | Not started |
 | 6     | Active HTTP testing                | Not started |

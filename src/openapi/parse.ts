@@ -5,6 +5,7 @@
 import { createDocumentContext, type DocumentContext } from './context.js';
 import { InvalidOpenApiDocumentError } from './errors.js';
 import type { DocumentLocation } from './location.js';
+import { parsePathTemplate } from './path-template.js';
 import { followReferences } from './references.js';
 import { checkSchema } from './schema.js';
 import {
@@ -127,17 +128,38 @@ function readPaths(context: DocumentContext): OperationDefinition[] {
   }
 
   const operations: OperationDefinition[] = [];
+  const pathsByShape = new Map<string, string>();
   for (const [path, pathItem] of Object.entries(paths)) {
     if (isExtension(path)) {
       continue;
     }
-    if (!path.startsWith('/')) {
-      context.report(['paths', path], `Paths must start with "/", such as "/${path}".`);
-    }
+    checkPathTemplate(context, path, pathsByShape);
     // Keep reading even after a problem, so problems further inside are reported too.
     operations.push(...readPathItem(context, path, pathItem, ['paths', path]));
   }
   return operations;
+}
+
+/**
+ * Checks that a path such as "/doctors/{doctorId}" is a valid template, and
+ * that no earlier path differs from it only in parameter names.
+ */
+function checkPathTemplate(context: DocumentContext, path: string, pathsByShape: Map<string, string>): void {
+  const result = parsePathTemplate(path);
+  if (!result.ok) {
+    context.report(['paths', path], result.message);
+    return;
+  }
+  const samePath = pathsByShape.get(result.template.shape);
+  if (samePath === undefined) {
+    pathsByShape.set(result.template.shape, path);
+    return;
+  }
+  // For example "/pets/{petId}" and "/pets/{name}": a request can't tell them apart.
+  context.report(
+    ['paths', path],
+    `This path is the same as "${samePath}" apart from parameter names. OpenAPI doesn't allow both, because requests can't tell them apart.`,
+  );
 }
 
 function readPathItem(

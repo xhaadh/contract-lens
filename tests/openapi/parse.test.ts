@@ -171,6 +171,23 @@ describe('parseOpenApiDocument', () => {
       ]);
     });
 
+    it('reports malformed path templates', () => {
+      expect(issuesOf(openApi('3.0.3', { paths: { '/doctors/{doctorId': {} } }))).toEqual([
+        { location: ['paths', '/doctors/{doctorId'], message: 'Path parameter "{doctorId" is missing its closing "}".' },
+      ]);
+    });
+
+    it('reports paths that differ only in parameter names', () => {
+      expect(issuesOf(openApi('3.0.3', { paths: { '/pets/{petId}': {}, '/pets/{name}': {} } }))).toEqual([
+        {
+          location: ['paths', '/pets/{name}'],
+          message:
+            'This path is the same as "/pets/{petId}" apart from parameter names. ' +
+            "OpenAPI doesn't allow both, because requests can't tell them apart.",
+        },
+      ]);
+    });
+
     it('ignores extension fields that start with "x-"', () => {
       const document = parseOpenApiDocument(
         openApi('3.0.3', {

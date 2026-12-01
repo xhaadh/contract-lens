@@ -1,4 +1,10 @@
+import { fileURLToPath } from 'node:url';
 import { expect } from 'vitest';
+
+/** The full path of a file in tests/fixtures/openapi, such as "doctors-3.0.yaml". */
+export function fixturePath(name: string): string {
+  return fileURLToPath(new URL(`./fixtures/openapi/${name}`, import.meta.url));
+}
 
 /** Any error class, such as OpenApiFileError. */
 type ErrorClass<T extends Error> = new (...args: never[]) => T;

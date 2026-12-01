@@ -1,15 +1,9 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { InvalidOpenApiDocumentError, loadOpenApiDocument, OpenApiFileError } from '../../src/index.js';
-import { captureRejection } from '../helpers.js';
-
-/** The full path of a file in tests/fixtures/openapi. */
-function fixture(name: string): string {
-  return fileURLToPath(new URL(`../fixtures/openapi/${name}`, import.meta.url));
-}
+import { captureRejection, fixturePath } from '../helpers.js';
 
 const MINIMAL_YAML = ['openapi: 3.1.0', 'info:', '  title: Minimal API', '  version: 1.0.0', ''].join('\n');
 
@@ -33,12 +27,12 @@ async function writeTempFile(name: string, content: string): Promise<string> {
 describe('loadOpenApiDocument', () => {
   describe('reading documents', () => {
     it('loads an OpenAPI 3.0 document from a YAML file', async () => {
-      const document = await loadOpenApiDocument(fixture('doctors-3.0.yaml'));
+      const document = await loadOpenApiDocument(fixturePath('doctors-3.0.yaml'));
 
       expect(document.version).toBe('3.0');
       expect(document.openapi).toBe('3.0.3');
       expect(document.info).toEqual({ title: 'Doctor Directory API', version: '1.0.0' });
-      expect(document.source).toBe(fixture('doctors-3.0.yaml'));
+      expect(document.source).toBe(fixturePath('doctors-3.0.yaml'));
       expect(document.operations.map(({ method, path }) => `${method.toUpperCase()} ${path}`)).toEqual([
         'GET /doctors',
         'POST /doctors',
@@ -48,7 +42,7 @@ describe('loadOpenApiDocument', () => {
     });
 
     it('follows response references and keeps schema references as written', async () => {
-      const document = await loadOpenApiDocument(fixture('doctors-3.0.yaml'));
+      const document = await loadOpenApiDocument(fixturePath('doctors-3.0.yaml'));
       const getDoctor = document.operations.find((operation) => operation.operationId === 'getDoctor');
 
       expect(getDoctor).toEqual({
@@ -71,7 +65,7 @@ describe('loadOpenApiDocument', () => {
     });
 
     it('loads an OpenAPI 3.1 document from a JSON file', async () => {
-      const document = await loadOpenApiDocument(fixture('doctors-3.1.json'));
+      const document = await loadOpenApiDocument(fixturePath('doctors-3.1.json'));
 
       expect(document.version).toBe('3.1');
       expect(document.operations).toHaveLength(1);
@@ -157,7 +151,7 @@ describe('loadOpenApiDocument', () => {
 
   describe('syntax errors', () => {
     it('reports invalid YAML with its line and column', async () => {
-      const error = await captureRejection(loadOpenApiDocument(fixture('invalid-yaml.yaml')), OpenApiFileError);
+      const error = await captureRejection(loadOpenApiDocument(fixturePath('invalid-yaml.yaml')), OpenApiFileError);
 
       expect(error.line).toBe(5);
       expect(error.column).toBe(1);
@@ -165,7 +159,7 @@ describe('loadOpenApiDocument', () => {
     });
 
     it('reports invalid JSON with its line and column', async () => {
-      const filePath = fixture('invalid-json.json');
+      const filePath = fixturePath('invalid-json.json');
 
       const error = await captureRejection(loadOpenApiDocument(filePath), OpenApiFileError);
 

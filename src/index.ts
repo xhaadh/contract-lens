@@ -20,6 +20,10 @@ export type {
   SchemaObject,
 } from './openapi/types.js';
 
+// Finding the part of the contract that applies to a response.
+export { resolveResponse } from './resolver/resolve.js';
+export type { ResolvedResponse, ResolveFailure, ResolveResult, ResponseLookup } from './resolver/types.js';
+
 // Errors.
 export { ContractLensError } from './errors.js';
 export { InvalidOpenApiDocumentError, OpenApiFileError, type DocumentIssue } from './openapi/errors.js';
