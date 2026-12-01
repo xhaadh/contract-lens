@@ -1,0 +1,11 @@
+# Packages installed by npm. Recreate with `npm install`.
+node_modules/
+
+# Compiled output. Recreate with `npm run build`.
+dist/
+
+# Package archives created by `npm pack`.
+*.tgz
+
+# npm error logs.
+npm-debug.log*

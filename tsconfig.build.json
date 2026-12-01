@@ -1,0 +1,15 @@
+// Build settings, used by `npm run build` and `npm run dev`.
+// Compiles only src/ into dist/. Tests and config files are left out.
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    // Turn file output back on. The base config switches it off.
+    "noEmit": false,
+    // Read TypeScript from src/ and write JavaScript to dist/, keeping the folder layout.
+    "rootDir": "src",
+    "outDir": "dist",
+    // Also write .d.ts files so TypeScript users of the package get types.
+    "declaration": true
+  },
+  "include": ["src"]
+}

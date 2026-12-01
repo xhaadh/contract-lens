@@ -1,0 +1,30 @@
+// Shared TypeScript settings, used by your editor and by `npm run typecheck`.
+// This file only checks types and never writes .js files.
+// `npm run build` uses tsconfig.build.json, which extends this file.
+{
+  "compilerOptions": {
+    // Write modern JavaScript. Node.js 22 and newer can run all of it.
+    "target": "es2024",
+    // Include the built-in JavaScript APIs, but not browser APIs like `window`.
+    "lib": ["es2024"],
+    // Include Node.js globals such as `process`, from the @types/node package.
+    "types": ["node"],
+
+    // Follow Node.js's own rules for ES modules and for resolving imports.
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    // Keep imports exactly as written. Type-only imports must use `import type`.
+    "verbatimModuleSyntax": true,
+
+    // Turn on every strict type-checking rule.
+    "strict": true,
+    // Treat values read by key, like `responses['200']`, as possibly undefined.
+    "noUncheckedIndexedAccess": true,
+
+    // Check types only. Compiling to dist/ is done by tsconfig.build.json.
+    "noEmit": true,
+    // Don't re-check the type files of installed packages.
+    "skipLibCheck": true
+  },
+  "include": ["src", "tests", "vitest.config.ts"]
+}
