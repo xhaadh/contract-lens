@@ -5,9 +5,22 @@
  * `import { ... } from 'contractlens'`, it receives exactly what this file
  * exports and nothing else. Code in other files stays internal, so it can be
  * reorganised freely without breaking anyone who uses the package.
- *
- * ContractLens has no public API yet. Validation functions will be exported
- * from here as they are built.
  */
 
-export {};
+// Loading and checking OpenAPI documents.
+export { loadOpenApiDocument } from './openapi/load.js';
+export { parseOpenApiDocument, type ParseOpenApiOptions } from './openapi/parse.js';
+export type {
+  HttpMethod,
+  MediaTypeDefinition,
+  OpenApiDocument,
+  OpenApiVersion,
+  OperationDefinition,
+  ResponseDefinition,
+  SchemaObject,
+} from './openapi/types.js';
+
+// Errors.
+export { ContractLensError } from './errors.js';
+export { InvalidOpenApiDocumentError, OpenApiFileError, type DocumentIssue } from './openapi/errors.js';
+export type { DocumentLocation } from './openapi/location.js';

@@ -1,0 +1,103 @@
+# A small but realistic OpenAPI 3.0 document, used by the tests.
+openapi: 3.0.3
+info:
+  title: Doctor Directory API
+  version: 1.0.0
+paths:
+  /doctors:
+    get:
+      operationId: listDoctors
+      responses:
+        '200':
+          description: A list of doctors.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Doctor'
+    post:
+      operationId: createDoctor
+      responses:
+        '201':
+          description: The new doctor.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Doctor'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+  /doctors/{doctorId}:
+    parameters:
+      - name: doctorId
+        in: path
+        required: true
+        schema:
+          type: integer
+    get:
+      operationId: getDoctor
+      responses:
+        '200':
+          description: The requested doctor.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Doctor'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      operationId: deleteDoctor
+      responses:
+        '204':
+          description: The doctor was deleted.
+        '404':
+          $ref: '#/components/responses/NotFound'
+components:
+  schemas:
+    Doctor:
+      type: object
+      required: [id, name, specialization, consultationFee]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        specialization:
+          type: string
+        consultationFee:
+          type: number
+        nickname:
+          type: string
+          nullable: true
+        department:
+          $ref: '#/components/schemas/Department'
+    # A department can contain departments, so this schema refers to itself.
+    Department:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+        subDepartments:
+          type: array
+          items:
+            $ref: '#/components/schemas/Department'
+    Error:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+  responses:
+    NotFound:
+      description: No doctor has this ID.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    BadRequest:
+      description: The request was invalid.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'

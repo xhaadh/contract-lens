@@ -1,0 +1,6 @@
+# Deliberately broken: "version" is indented one space less than "title".
+openapi: 3.0.3
+info:
+  title: Broken YAML example
+ version: 1.0.0
+paths: {}
