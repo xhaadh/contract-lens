@@ -57,6 +57,7 @@ describe('validateResponse', () => {
       expect(result.mismatches).toEqual([
         {
           kind: 'wrong-type',
+          severity: 'error',
           path: ['id'],
           expected: 'integer',
           received: 'string "1"',
@@ -64,6 +65,7 @@ describe('validateResponse', () => {
         },
         {
           kind: 'unexpected-property',
+          severity: 'warning',
           path: ['doctorName'],
           expected: 'not in the contract',
           received: 'string "Dr. John"',
@@ -71,6 +73,7 @@ describe('validateResponse', () => {
         },
         {
           kind: 'wrong-type',
+          severity: 'error',
           path: ['consultationFee'],
           expected: 'number',
           received: 'string "500"',
@@ -78,6 +81,7 @@ describe('validateResponse', () => {
         },
         {
           kind: 'missing-property',
+          severity: 'error',
           path: ['name'],
           expected: 'string',
           received: 'missing',
@@ -215,6 +219,7 @@ describe('validateResponse', () => {
       expect(mismatchesFor({ type: 'string', enum: ['active', 'retired'] }, 'inactive')).toEqual([
         {
           kind: 'invalid-value',
+          severity: 'error',
           path: [],
           expected: 'one of "active", "retired"',
           received: 'string "inactive"',
@@ -305,6 +310,7 @@ describe('validateResponse', () => {
       expect(mismatchesFor({ oneOf: [{ type: 'integer' }, { type: 'number' }] }, 5)).toEqual([
         {
           kind: 'no-matching-schema',
+          severity: 'error',
           path: [],
           expected: 'a value that matches exactly one of the allowed schemas',
           received: 'a value that matches 2 of them',
@@ -322,6 +328,7 @@ describe('validateResponse', () => {
       expect(result.mismatches).toEqual([
         {
           kind: 'status-not-documented',
+          severity: 'error',
           path: [],
           expected: '200 or 404',
           received: '500',
@@ -334,6 +341,7 @@ describe('validateResponse', () => {
       expect(validateResponse(doctors, { method: 'GET', path: '/nurses', status: 200 }).mismatches).toEqual([
         {
           kind: 'path-not-found',
+          severity: 'error',
           path: [],
           expected: 'a path in the contract',
           received: '/nurses',
@@ -362,6 +370,69 @@ describe('validateResponse', () => {
       });
 
       expect(validateResponse(document, { method: 'GET', path: '/report', status: 200, body: 'a,b\n1,2' }).valid).toBe(true);
+    });
+  });
+
+  describe('severities', () => {
+    const schema = { type: 'object', properties: { id: { type: 'integer' } } };
+
+    it('treats unexpected properties as warnings, which keep a response valid', () => {
+      const result = validateResponse(documentWith(schema), { method: 'GET', path: '/items', status: 200, body: { id: 1, extra: true } });
+
+      expect(result.valid).toBe(true);
+      expect(result.mismatches.map(({ kind, severity }) => [kind, severity])).toEqual([['unexpected-property', 'warning']]);
+    });
+
+    it('lets options change the severity of a kind', () => {
+      const result = validateResponse(
+        documentWith(schema),
+        { method: 'GET', path: '/items', status: 200, body: { id: 1, extra: true } },
+        { severities: { 'unexpected-property': 'error' } },
+      );
+
+      expect(result.valid).toBe(false);
+      expect(result.mismatches.map(({ kind, severity }) => [kind, severity])).toEqual([['unexpected-property', 'error']]);
+    });
+
+    it('leaves out kinds that are turned off', () => {
+      const result = validateResponse(
+        documentWith(schema),
+        { method: 'GET', path: '/items', status: 200, body: { id: 'one', extra: true } },
+        { severities: { 'unexpected-property': 'off', 'wrong-type': 'warning' } },
+      );
+
+      expect(result.valid).toBe(true);
+      expect(result.mismatches.map(({ kind, severity }) => [kind, severity])).toEqual([['wrong-type', 'warning']]);
+    });
+
+    it('rejects unknown kinds and severities in the options', () => {
+      const response = { method: 'GET', path: '/items', status: 200, body: {} };
+      const misspelledKind = { 'unexpected-propery': 'error' } as unknown as Record<string, never>;
+      const unknownSeverity = { 'wrong-type': 'fatal' } as unknown as Record<string, never>;
+
+      expect(captureError(() => validateResponse(documentWith(schema), response, { severities: misspelledKind }), TypeError).message).toMatch(
+        /^Unknown mismatch kind "unexpected-propery" in "severities"\. Valid kinds are: path-not-found, /,
+      );
+      expect(captureError(() => validateResponse(documentWith(schema), response, { severities: unknownSeverity }), TypeError).message).toBe(
+        'Expected the severity of "wrong-type" to be "error", "warning" or "off", but got the string "fatal".',
+      );
+    });
+  });
+
+  it('includes the checked response, without its body', () => {
+    const result = validateResponse(doctors, {
+      method: 'get',
+      path: '/doctors/42?expand=department',
+      status: 404,
+      contentType: 'application/json',
+      body: { message: 'Not found' },
+    });
+
+    expect(result.actual).toEqual({
+      method: 'get',
+      path: '/doctors/42?expand=department',
+      status: 404,
+      contentType: 'application/json',
     });
   });
 

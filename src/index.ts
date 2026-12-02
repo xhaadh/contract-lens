@@ -26,7 +26,30 @@ export type { ResolvedResponse, ResolveFailure, ResolveResult, ResponseLookup } 
 
 // Checking a response against the contract.
 export { validateResponse } from './validation/validate.js';
-export type { ActualResponse, Mismatch, MismatchKind, ValidationResult } from './validation/types.js';
+export { DEFAULT_SEVERITIES } from './validation/severity.js';
+export type {
+  ActualResponse,
+  Mismatch,
+  MismatchKind,
+  Severity,
+  SeveritySetting,
+  ValidateOptions,
+  ValidationResult,
+} from './validation/types.js';
+
+// Reports.
+export { createReport } from './report/create-report.js';
+export { formatReport } from './report/format-report.js';
+export { MISMATCH_CATEGORIES } from './report/categories.js';
+export type {
+  CheckReport,
+  ContractInfo,
+  Report,
+  ReportedMismatch,
+  ReportInput,
+  ReportSummary,
+  SpecificationProblem,
+} from './report/types.js';
 
 // Errors.
 export { ContractLensError } from './errors.js';

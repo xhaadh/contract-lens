@@ -5,29 +5,39 @@ import { InvalidOpenApiDocumentError } from '../openapi/errors.js';
 import type { DocumentLocation } from '../openapi/location.js';
 import type { OpenApiDocument, OperationDefinition, ResponseDefinition } from '../openapi/types.js';
 import { resolveResponse } from '../resolver/resolve.js';
-import type { ResolvedResponse, ResolveFailure } from '../resolver/types.js';
+import type { ResolvedResponse, ResolveFailure, ResponseLookup } from '../resolver/types.js';
 import { compileSchema, validatorFor } from './compiler.js';
 import { describeData, joinWithOr } from './describe.js';
 import { findBodyMismatches } from './mismatches.js';
-import type { ActualResponse, Mismatch, ValidationResult } from './types.js';
+import { checkSeverities, rateMismatches } from './severity.js';
+import type { ActualResponse, Mismatch, UnratedMismatch, ValidateOptions, ValidationResult } from './types.js';
 
 /**
  * Checks an actual API response against the contract: that the contract
  * documents the request, the status code and the content type, and that
  * the body matches the documented schema.
  *
- * @throws {TypeError | RangeError} If `actual` itself is invalid, such as a status code of 42.
+ * @throws {TypeError | RangeError} If `actual` or `options` is invalid, such as a status code of 42.
  * @throws {InvalidOpenApiDocumentError} If a schema in the contract can't be used to check responses.
  */
-export function validateResponse(document: OpenApiDocument, actual: ActualResponse): ValidationResult {
+export function validateResponse(
+  document: OpenApiDocument,
+  actual: ActualResponse,
+  options: ValidateOptions = {},
+): ValidationResult {
+  checkSeverities(options.severities);
   const resolution = resolveResponse(document, actual);
+  const checked = describeActual(actual);
+
   if (!resolution.ok) {
-    return { valid: false, ...contextOf(resolution), mismatches: [resolutionMismatch(resolution, actual)] };
+    const mismatches = rateMismatches([resolutionMismatch(resolution, actual)], options.severities);
+    return { valid: hasNoErrors(mismatches), actual: checked, ...contextOf(resolution), mismatches };
   }
-  const mismatches = checkBody(document, resolution, actual.body);
+  const mismatches = rateMismatches(checkBody(document, resolution, actual.body), options.severities);
   const { operation, response, mediaType } = resolution;
   return {
-    valid: mismatches.length === 0,
+    valid: hasNoErrors(mismatches),
+    actual: checked,
     operation,
     response,
     ...(mediaType === undefined ? {} : { mediaType }),
@@ -35,7 +45,16 @@ export function validateResponse(document: OpenApiDocument, actual: ActualRespon
   };
 }
 
-function checkBody(document: OpenApiDocument, resolved: ResolvedResponse, body: unknown): Mismatch[] {
+function hasNoErrors(mismatches: readonly Mismatch[]): boolean {
+  return !mismatches.some((mismatch) => mismatch.severity === 'error');
+}
+
+/** The checked response without its body, so results stay small and describe what was checked. */
+function describeActual({ method, path, status, contentType }: ActualResponse): ResponseLookup {
+  return { method, path, status, ...(contentType === undefined ? {} : { contentType }) };
+}
+
+function checkBody(document: OpenApiDocument, resolved: ResolvedResponse, body: unknown): UnratedMismatch[] {
   const { mediaType } = resolved;
   if (mediaType === undefined) {
     if (body === undefined) {
@@ -81,7 +100,7 @@ function checkBody(document: OpenApiDocument, resolved: ResolvedResponse, body: 
 }
 
 /** Turns "nothing in the contract applies" into a mismatch with expected and received values. */
-function resolutionMismatch(failure: ResolveFailure, actual: ActualResponse): Mismatch {
+function resolutionMismatch(failure: ResolveFailure, actual: ActualResponse): UnratedMismatch {
   const base = { kind: failure.reason, path: [], message: failure.message };
   switch (failure.reason) {
     case 'path-not-found':

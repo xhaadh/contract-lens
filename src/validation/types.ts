@@ -29,9 +29,20 @@ export type MismatchKind =
   | 'constraint'
   | 'no-matching-schema';
 
+/**
+ * How serious a mismatch is. Errors can break a client, such as a missing
+ * property. Warnings usually don't, such as an extra property. Only errors
+ * make a check fail.
+ */
+export type Severity = 'error' | 'warning';
+
+/** A severity, or "off" to leave a kind of mismatch out completely. */
+export type SeveritySetting = Severity | 'off';
+
 /** One difference between a response and the contract. */
 export interface Mismatch {
   readonly kind: MismatchKind;
+  readonly severity: Severity;
   /**
    * Where in the body the difference is, as the keys and array positions
    * that lead to it, such as ["doctors", 0, "id"]. Empty when it concerns
@@ -46,16 +57,31 @@ export interface Mismatch {
   readonly message: string;
 }
 
+/** A mismatch before its severity is decided. */
+export type UnratedMismatch = Omit<Mismatch, 'severity'>;
+
+/** Options for validateResponse. */
+export interface ValidateOptions {
+  /**
+   * Changes how serious some kinds of mismatch are, such as
+   * { "unexpected-property": "error" }. Use "off" to leave a kind out.
+   * Kinds that aren't listed keep their default severity.
+   */
+  readonly severities?: Readonly<Partial<Record<MismatchKind, SeveritySetting>>>;
+}
+
 /** The result of validateResponse. */
 export interface ValidationResult {
-  /** True when the response matches the contract. */
+  /** True when no mismatch is an error. Warnings don't make a response invalid. */
   readonly valid: boolean;
+  /** The response that was checked: its method, path, status code and content type. */
+  readonly actual: ResponseLookup;
   /** The documented operation the request matched, when there is one. */
   readonly operation?: OperationDefinition;
   /** The documented response for the status code, when there is one. */
   readonly response?: ResponseDefinition;
   /** The documented format of the body, when one applies. */
   readonly mediaType?: MediaTypeDefinition;
-  /** Every difference found, in the order of the response body. Empty when the response is valid. */
+  /** Every difference found, in the order of the response body. Empty when the response matches exactly. */
   readonly mismatches: readonly Mismatch[];
 }

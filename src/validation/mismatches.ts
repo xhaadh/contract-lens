@@ -6,7 +6,7 @@ import type { ErrorObject, ValidateFunction } from 'ajv/dist/2020.js';
 import { isJsonObject } from '../openapi/values.js';
 import { compileConverted, type DocumentValidator } from './compiler.js';
 import { count, describeData, describeSchema, describeValues, joinWithOr } from './describe.js';
-import type { Mismatch, MismatchKind } from './types.js';
+import type { MismatchKind, UnratedMismatch } from './types.js';
 
 type BodyPath = readonly (string | number)[];
 
@@ -19,13 +19,13 @@ const COMPARISONS: Readonly<Record<string, string>> = {
 };
 
 /** Checks a body with a compiled validator and returns its mismatches, in the order of the body. */
-export function findBodyMismatches(validator: DocumentValidator, validate: ValidateFunction, body: unknown): Mismatch[] {
+export function findBodyMismatches(validator: DocumentValidator, validate: ValidateFunction, body: unknown): UnratedMismatch[] {
   if (validate(body)) {
     return [];
   }
   const errors = withoutCompositeNoise([...(validate.errors ?? [])], validator);
 
-  const mismatches: Mismatch[] = [];
+  const mismatches: UnratedMismatch[] = [];
   const seen = new Set<string>();
   for (const error of errors) {
     const mismatch = toMismatch(error, body, validator);
@@ -154,7 +154,7 @@ function removeCounted(errors: readonly ErrorObject[], counts: Map<string, numbe
   });
 }
 
-function toMismatch(error: ErrorObject, body: unknown, validator: DocumentValidator): Mismatch | undefined {
+function toMismatch(error: ErrorObject, body: unknown, validator: DocumentValidator): UnratedMismatch | undefined {
   // Errors about a single property name are summed up by the propertyNames error that follows them.
   if (error.propertyName !== undefined && error.keyword !== 'propertyNames') {
     return undefined;
@@ -272,17 +272,17 @@ function toMismatch(error: ErrorObject, body: unknown, validator: DocumentValida
   }
 }
 
-function mismatch(kind: MismatchKind, path: BodyPath, expected: string, received: string, message: string): Mismatch {
+function mismatch(kind: MismatchKind, path: BodyPath, expected: string, received: string, message: string): UnratedMismatch {
   return { kind, path, expected, received, message };
 }
 
 /** A mismatch whose message is simply "Expected ..., but received ...". */
-function expectation(kind: MismatchKind, path: BodyPath, expected: string, data: unknown): Mismatch {
+function expectation(kind: MismatchKind, path: BodyPath, expected: string, data: unknown): UnratedMismatch {
   const received = describeData(data);
   return mismatch(kind, path, expected, received, `Expected ${expected}, but received ${received}.`);
 }
 
-function unexpectedProperty(path: BodyPath, value: unknown): Mismatch {
+function unexpectedProperty(path: BodyPath, value: unknown): UnratedMismatch {
   return mismatch(
     'unexpected-property',
     path,
@@ -292,7 +292,7 @@ function unexpectedProperty(path: BodyPath, value: unknown): Mismatch {
   );
 }
 
-function noMatchingSchema(path: BodyPath, data: unknown): Mismatch {
+function noMatchingSchema(path: BodyPath, data: unknown): UnratedMismatch {
   return mismatch(
     'no-matching-schema',
     path,

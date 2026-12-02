@@ -13,10 +13,12 @@ const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
 /**
  * Formats a location for people to read, in the style of JavaScript
  * property access: paths["/doctors"].get.responses["200"]
+ *
+ * `rootLabel` names the top level, which has no keys to show.
  */
-export function formatLocation(location: DocumentLocation): string {
+export function formatLocation(location: DocumentLocation, rootLabel = '(document root)'): string {
   if (location.length === 0) {
-    return '(document root)';
+    return rootLabel;
   }
   return location
     .map((key, index) => {
