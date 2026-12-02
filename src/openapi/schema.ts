@@ -74,6 +74,7 @@ export function checkSchema(
   }
   checkType(context, schema.type, [...location, 'type']);
   checkRequired(context, schema.required, [...location, 'required']);
+  checkPatterns(context, schema, location);
   checkNestedSchemas(context, schema, location);
 }
 
@@ -83,8 +84,11 @@ function checkReference(context: DocumentContext, ref: unknown, location: Docume
     return;
   }
   // OpenAPI 3.1 schemas may also point to a named anchor, such as "#doctor".
-  // The JSON Schema validator resolves anchors, so they aren't looked up here.
-  if (context.version === '3.1' && ref.startsWith('#') && !ref.startsWith('#/')) {
+  if (context.version === '3.1' && ref.length > 1 && ref.startsWith('#') && !ref.startsWith('#/')) {
+    context.report(
+      location,
+      `References to named anchors, such as "${ref}", are not supported yet. Use a path such as "#/components/schemas/Doctor".`,
+    );
     return;
   }
   const target = resolveReference(context.document, ref);
@@ -143,6 +147,36 @@ function checkRequired(context: DocumentContext, required: unknown, location: Do
     );
   } else if (!Array.isArray(required) || !required.every((name: unknown) => typeof name === 'string')) {
     context.report(location, 'Expected a list of property names, such as ["id", "name"].');
+  }
+}
+
+/** Checks that `pattern` and the keys of `patternProperties` are valid regular expressions. */
+function checkPatterns(context: DocumentContext, schema: JsonObject, location: DocumentLocation): void {
+  if (Object.hasOwn(schema, 'pattern')) {
+    checkPattern(context, schema.pattern, [...location, 'pattern']);
+  }
+  if (isJsonObject(schema.patternProperties)) {
+    for (const pattern of Object.keys(schema.patternProperties)) {
+      checkPattern(context, pattern, [...location, 'patternProperties', pattern]);
+    }
+  }
+}
+
+/**
+ * Checks one regular expression. Patterns are read the way JavaScript reads
+ * them with the "u" (Unicode) flag, which is also how responses are checked.
+ */
+function checkPattern(context: DocumentContext, pattern: unknown, location: DocumentLocation): void {
+  if (typeof pattern !== 'string') {
+    context.report(location, `Expected a regular expression such as "^[A-Z]+$", but found ${describeValue(pattern)}.`);
+    return;
+  }
+  try {
+    new RegExp(pattern, 'u');
+  } catch (error) {
+    // JavaScript's message looks like "Invalid regular expression: /[/u: Unterminated character class".
+    const reason = error instanceof Error ? error.message.replace(/^.*: /, '') : String(error);
+    context.report(location, `Invalid regular expression "${pattern}": ${reason}.`);
   }
 }
 

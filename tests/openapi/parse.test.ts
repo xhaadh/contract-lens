@@ -530,8 +530,34 @@ describe('parseOpenApiDocument', () => {
       ]);
     });
 
-    it('accepts named anchors such as "#doctor" only in OpenAPI 3.1', () => {
-      expect(() => parseOpenApiDocument(withSchema({ $ref: '#doctor' }, { version: '3.1.0' }))).not.toThrow();
+    it('reports patterns that are not valid regular expressions', () => {
+      const schema = {
+        type: 'object',
+        properties: { code: { type: 'string', pattern: '[A-Z' } },
+        patternProperties: { '(': { type: 'string' } },
+      };
+
+      expect(issuesOf(withSchema(schema))).toEqual([
+        {
+          location: [...SCHEMA_LOCATION, 'patternProperties', '('],
+          message: 'Invalid regular expression "(": Unterminated group.',
+        },
+        {
+          location: [...SCHEMA_LOCATION, 'properties', 'code', 'pattern'],
+          message: 'Invalid regular expression "[A-Z": Unterminated character class.',
+        },
+      ]);
+    });
+
+    it('reports references to named anchors such as "#doctor", which are not supported yet', () => {
+      expect(issuesOf(withSchema({ $ref: '#doctor' }, { version: '3.1.0' }))).toEqual([
+        {
+          location: [...SCHEMA_LOCATION, '$ref'],
+          message:
+            'References to named anchors, such as "#doctor", are not supported yet. Use a path such as "#/components/schemas/Doctor".',
+        },
+      ]);
+      // OpenAPI 3.0 has no named anchors at all.
       expect(issuesOf(withSchema({ $ref: '#doctor' }))).toEqual([
         {
           location: [...SCHEMA_LOCATION, '$ref'],

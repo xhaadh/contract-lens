@@ -24,6 +24,10 @@ export type {
 export { resolveResponse } from './resolver/resolve.js';
 export type { ResolvedResponse, ResolveFailure, ResolveResult, ResponseLookup } from './resolver/types.js';
 
+// Checking a response against the contract.
+export { validateResponse } from './validation/validate.js';
+export type { ActualResponse, Mismatch, MismatchKind, ValidationResult } from './validation/types.js';
+
 // Errors.
 export { ContractLensError } from './errors.js';
 export { InvalidOpenApiDocumentError, OpenApiFileError, type DocumentIssue } from './openapi/errors.js';

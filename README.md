@@ -1,8 +1,8 @@
 # ContractLens
 
-> **Status: early development.** ContractLens can load OpenAPI documents and find the part of the contract that applies to a response, but it can't check response bodies yet. It is not published to npm.
+> **Status: early development.** ContractLens can check API responses against an OpenAPI contract from your own code. It doesn't have a command-line tool or formatted reports yet. It is not published to npm.
 
-ContractLens is a Node.js tool that will check whether real API responses match the API contract your team agreed on. The contract is written as an [OpenAPI](https://www.openapis.org/) document.
+ContractLens is a Node.js tool that checks whether real API responses match the API contract your team agreed on. The contract is written as an [OpenAPI](https://www.openapis.org/) document.
 
 ## The problem
 
@@ -30,13 +30,13 @@ The backend returns:
 }
 ```
 
-Here `id` and `consultationFee` have the wrong type, `name` is missing, and `doctorName` is unexpected. Teams usually find mismatches like these late, while manually testing the application. ContractLens aims to find them automatically and explain what needs to change.
+Here `id` and `consultationFee` have the wrong type, `name` is missing, and `doctorName` is unexpected. Teams usually find mismatches like these late, while manually testing the application. ContractLens finds them automatically and explains what needs to change.
 
-## How it will work
+## How it works
 
 1. Your team describes the API in an OpenAPI document, written in YAML or JSON.
 2. ContractLens reads that document.
-3. It gets an actual API response. You can either provide one, or let ContractLens send a request you have configured.
+3. It gets an actual API response. Today you provide the response yourself. Later, ContractLens will also be able to send requests you have configured.
 4. It finds the matching endpoint, status code and response schema in the document.
 5. It reports every place where the response differs from the contract.
 
@@ -44,7 +44,51 @@ ContractLens only reports problems. It never changes your frontend or backend co
 
 ## What works today
 
-ContractLens can load an OpenAPI document, check it, and find the part of it that applies to an actual response. The package isn't published yet, but this is how it will be used.
+The package isn't published yet, but this is how it will be used.
+
+### Checking a response
+
+Give ContractLens the request's method and path, and the response's status code, content type and parsed body:
+
+```ts
+import { loadOpenApiDocument, validateResponse } from 'contractlens';
+
+const api = await loadOpenApiDocument('openapi.yaml');
+const result = validateResponse(api, {
+  method: 'GET',
+  path: '/doctors/42',
+  status: 200,
+  contentType: 'application/json',
+  body: { id: '1', doctorName: 'Dr. John', specialization: 'Cardiology', consultationFee: '500' },
+});
+
+console.log(result.valid); // false
+for (const mismatch of result.mismatches) {
+  console.log(mismatch.path.join('.'), '|', mismatch.kind, '|', mismatch.message);
+}
+```
+
+```text
+id | wrong-type | Expected integer, but received string "1".
+doctorName | unexpected-property | The contract doesn't define this property.
+consultationFee | wrong-type | Expected number, but received string "500".
+name | missing-property | Required property is missing. Expected string.
+```
+
+Each mismatch has a `kind`, a `path` into the body such as `["doctors", 0, "id"]`, what was `expected`, what was `received`, and a `message`. Mismatches are listed in the order of the response body, and missing properties come last.
+
+What ContractLens checks:
+
+- **The response as a whole:** that the path, method, status code and content type are documented, and that a body is present exactly when the contract documents one.
+- **Properties:** missing required properties, wrong types and unexpected properties, at any depth inside objects and arrays.
+- **Values:** allowed values (`enum` and `const`), formats such as `date-time`, `email` and `uuid`, number limits, string lengths and patterns, and array sizes and duplicates.
+- **Combined schemas:** `allOf`, `oneOf` and `anyOf`. When a value matches none of the schemas in a `oneOf` or `anyOf`, only the problems of the closest schema are reported.
+
+Rules worth knowing:
+
+- **Unexpected properties.** When an object's schema lists its properties and says nothing about others, any other property is reported as unexpected. Plain JSON Schema would allow it, but extra and renamed properties are exactly what ContractLens is meant to catch. To allow other properties, set `additionalProperties: true` or give it a schema.
+- **`nullable` in OpenAPI 3.0** means that `null` is allowed as well as whatever else the schema allows. That includes `nullable` next to `$ref` and with `allOf`. OpenAPI 3.1 has no `nullable`, so write `type: [string, "null"]` there.
+- **Write-only properties,** such as passwords, aren't required in responses, even when they're listed as required.
 
 ### Loading a document
 
@@ -79,11 +123,12 @@ Invalid OpenAPI document "openapi.yaml": 3 problems found.
 Not supported yet:
 
 - References to other files or URLs, such as `$ref: './schemas/doctor.yaml'`. Combine the files into a single document first.
+- References to named anchors, such as `$ref: '#doctor'`. Use a path such as `#/components/schemas/Doctor`.
 - OpenAPI 3.2.
 
 ### Finding the contract for a response
 
-Give ContractLens the request's method and path, and the response's status code and content type. It finds the operation, the documented response, and the schema the response body must match:
+`validateResponse` does this for you, but you can also look up the part of the contract that applies to a response yourself:
 
 ```ts
 import { loadOpenApiDocument, resolveResponse } from 'contractlens';
@@ -128,9 +173,8 @@ A fifth reason, `content-type-ambiguous`, means no content type was given and Co
 
 None of these features exist yet.
 
-- Detect missing properties, wrong data types and unexpected properties, including inside nested objects and arrays.
-- Produce readable reports, plus JSON output for other tools.
-- Send configured HTTP requests to a running API and validate the responses.
+- Readable reports, plus JSON output for other tools.
+- Sending configured HTTP requests to a running API and checking the responses.
 - A command-line tool.
 - Exit codes that let CI/CD pipelines fail when the contract is broken.
 
@@ -141,7 +185,7 @@ None of these features exist yet.
 | 1     | Project foundation                 | Done        |
 | 2     | OpenAPI document loading           | Done        |
 | 3     | API contract resolver              | Done        |
-| 4     | Core response validation engine    | Not started |
+| 4     | Core response validation engine    | Done        |
 | 5     | Validation report engine           | Not started |
 | 6     | Active HTTP testing                | Not started |
 | 7     | CLI development                    | Not started |
