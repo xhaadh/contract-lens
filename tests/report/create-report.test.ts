@@ -7,6 +7,7 @@ import {
   parseOpenApiDocument,
   validateResponse,
   type ContractLensError,
+  type ScenarioResult,
 } from '../../src/index.js';
 import { captureError, captureRejection, fixturePath } from '../helpers.js';
 
@@ -36,6 +37,7 @@ describe('createReport', () => {
       failed: 1,
       errors: 3,
       warnings: 2,
+      requestErrors: 0,
       specificationErrors: 0,
       mismatchesByKind: { 'wrong-type': 2, 'unexpected-property': 1, 'missing-property': 1, 'unexpected-body': 1 },
     });
@@ -136,6 +138,53 @@ describe('createReport', () => {
       const error = captureError(() => createReport({ specificationErrors: [notFromContractLens] }), TypeError);
 
       expect(error.message).toBe('Expected "specificationErrors" to contain errors thrown by ContractLens, but got an object.');
+    });
+  });
+
+  describe('scenarios from runScenarios', () => {
+    const completedScenario: ScenarioResult = {
+      name: 'Get a doctor',
+      request: { method: 'GET', path: '/doctors/42', url: 'http://localhost:3000/api/doctors/42' },
+      durationMs: 12,
+      validation: failing,
+    };
+    const failedScenario: ScenarioResult = {
+      name: 'List doctors',
+      request: { method: 'GET', path: '/doctors', url: 'http://localhost:3000/api/doctors' },
+      durationMs: 50,
+      error: { kind: 'timeout', message: 'No response from localhost:3000 within 50 ms.' },
+    };
+
+    it('adds the name, URL and duration of each scenario', () => {
+      const [check] = createReport({ scenarios: [completedScenario] }).checks;
+
+      expect(check).toMatchObject({
+        name: 'Get a doctor',
+        endpoint: 'GET /doctors/42',
+        url: 'http://localhost:3000/api/doctors/42',
+        durationMs: 12,
+        statusCode: 200,
+        errors: 3,
+        warnings: 1,
+      });
+    });
+
+    it('fails scenarios that got no response, and counts them', () => {
+      const report = createReport({ scenarios: [failedScenario] });
+
+      expect(report.passed).toBe(false);
+      expect(report.summary).toMatchObject({ checks: 1, passed: 0, failed: 1, errors: 0, requestErrors: 1 });
+      expect(report.checks[0]).toEqual({
+        passed: false,
+        name: 'List doctors',
+        endpoint: 'GET /doctors',
+        url: 'http://localhost:3000/api/doctors',
+        durationMs: 50,
+        requestError: 'No response from localhost:3000 within 50 ms.',
+        errors: 0,
+        warnings: 0,
+        mismatches: [],
+      });
     });
   });
 

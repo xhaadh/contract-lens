@@ -6,6 +6,7 @@ import { InvalidOpenApiDocumentError, OpenApiFileError } from '../openapi/errors
 import { formatLocation } from '../openapi/location.js';
 import type { OpenApiDocument } from '../openapi/types.js';
 import { describeValue } from '../openapi/values.js';
+import type { ScenarioResult } from '../scenarios/types.js';
 import type { Mismatch, MismatchKind, ValidationResult } from '../validation/types.js';
 import { concernsBody, MISMATCH_CATEGORIES } from './categories.js';
 import type {
@@ -23,7 +24,7 @@ import type {
  * with the OpenAPI document. Print it with formatReport.
  */
 export function createReport(input: ReportInput): Report {
-  const checks = (input.results ?? []).map(toCheckReport);
+  const checks = [...(input.results ?? []).map(toCheckReport), ...(input.scenarios ?? []).map(toScenarioCheck)];
   const specificationErrors = (input.specificationErrors ?? []).flatMap(toSpecificationProblems);
   const summary = summarize(checks, specificationErrors.length);
   return {
@@ -49,6 +50,24 @@ function toCheckReport(result: ValidationResult): CheckReport {
     warnings: countSeverity(result.mismatches, 'warning'),
     mismatches: result.mismatches.map(toReportedMismatch),
   };
+}
+
+function toScenarioCheck(result: ScenarioResult): CheckReport {
+  const { name, request, durationMs } = result;
+  if ('error' in result) {
+    return {
+      passed: false,
+      name,
+      endpoint: `${request.method} ${request.path}`,
+      url: request.url,
+      durationMs,
+      requestError: result.error.message,
+      errors: 0,
+      warnings: 0,
+      mismatches: [],
+    };
+  }
+  return { name, ...toCheckReport(result.validation), url: request.url, durationMs };
 }
 
 function toReportedMismatch(mismatch: Mismatch): ReportedMismatch {
@@ -104,6 +123,7 @@ function summarize(checks: readonly CheckReport[], specificationErrors: number):
     failed: checks.length - passed,
     errors: sum(checks.map((check) => check.errors)),
     warnings: sum(checks.map((check) => check.warnings)),
+    requestErrors: checks.filter((check) => check.requestError !== undefined).length,
     specificationErrors,
     mismatchesByKind,
   };

@@ -37,6 +37,21 @@ export type {
   ValidationResult,
 } from './validation/types.js';
 
+// Testing a running API.
+export { runScenarios } from './scenarios/run.js';
+export { InvalidRunConfigError, type ConfigIssue } from './scenarios/errors.js';
+export type {
+  Authentication,
+  CompletedScenario,
+  FailedScenario,
+  ParameterValue,
+  RequestFailure,
+  RunConfig,
+  Scenario,
+  ScenarioResult,
+  SentRequest,
+} from './scenarios/types.js';
+
 // Reports.
 export { createReport } from './report/create-report.js';
 export { formatReport } from './report/format-report.js';

@@ -3,7 +3,9 @@
  */
 import { InvalidOpenApiDocumentError } from '../openapi/errors.js';
 import type { DocumentLocation } from '../openapi/location.js';
-import type { OpenApiDocument, OperationDefinition, ResponseDefinition } from '../openapi/types.js';
+import type { MediaTypeDefinition, OpenApiDocument, OperationDefinition, ResponseDefinition } from '../openapi/types.js';
+import { describeValue } from '../openapi/values.js';
+import { isJsonMediaType } from '../resolver/media-type.js';
 import { resolveResponse } from '../resolver/resolve.js';
 import type { ResolvedResponse, ResolveFailure, ResponseLookup } from '../resolver/types.js';
 import { compileSchema, validatorFor } from './compiler.js';
@@ -26,14 +28,19 @@ export function validateResponse(
   options: ValidateOptions = {},
 ): ValidationResult {
   checkSeverities(options.severities);
+  checkExpectedStatus(options.expectedStatus);
+  checkBodyFields(actual);
   const resolution = resolveResponse(document, actual);
   const checked = describeActual(actual);
+  const statusMismatches = expectedStatusMismatches(actual.status, options.expectedStatus);
 
   if (!resolution.ok) {
-    const mismatches = rateMismatches([resolutionMismatch(resolution, actual)], options.severities);
+    const mismatches = rateMismatches([...statusMismatches, resolutionMismatch(resolution, actual)], options.severities);
     return { valid: hasNoErrors(mismatches), actual: checked, ...contextOf(resolution), mismatches };
   }
-  const mismatches = rateMismatches(checkBody(document, resolution, actual.body), options.severities);
+  const body = readBody(actual, resolution.mediaType);
+  const bodyMismatches = body.ok ? checkBody(document, resolution, body.value) : [body.mismatch];
+  const mismatches = rateMismatches([...statusMismatches, ...bodyMismatches], options.severities);
   const { operation, response, mediaType } = resolution;
   return {
     valid: hasNoErrors(mismatches),
@@ -43,6 +50,90 @@ export function validateResponse(
     ...(mediaType === undefined ? {} : { mediaType }),
     mismatches,
   };
+}
+
+function checkExpectedStatus(expected: unknown): void {
+  if (expected === undefined) {
+    return;
+  }
+  const statuses: unknown[] = Array.isArray(expected) ? expected : [expected];
+  if (statuses.length === 0 || !statuses.every(isStatusCode)) {
+    throw new TypeError(
+      `Expected "expectedStatus" to be an HTTP status code such as 200, or a list of them, but got ${describeValue(expected)}.`,
+    );
+  }
+}
+
+function isStatusCode(value: unknown): boolean {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 100 && value <= 599;
+}
+
+function checkBodyFields(actual: ActualResponse): void {
+  if (actual.bodyText === undefined) {
+    return;
+  }
+  if (typeof actual.bodyText !== 'string') {
+    throw new TypeError(`Expected "bodyText" to be a string, but got ${describeValue(actual.bodyText)}.`);
+  }
+  if (actual.body !== undefined) {
+    throw new TypeError('Give the body either as "body" or as "bodyText", not both.');
+  }
+}
+
+function expectedStatusMismatches(status: number, expected: ValidateOptions['expectedStatus']): UnratedMismatch[] {
+  if (expected === undefined) {
+    return [];
+  }
+  const statuses = typeof expected === 'number' ? [expected] : expected;
+  if (statuses.includes(status)) {
+    return [];
+  }
+  const list = joinWithOr(statuses.map(String));
+  return [
+    {
+      kind: 'unexpected-status',
+      path: [],
+      expected: list,
+      received: String(status),
+      message: `Expected status ${list}, but the response has status ${status}.`,
+    },
+  ];
+}
+
+/** The body to check: as given, or read from bodyText. */
+function readBody(
+  actual: ActualResponse,
+  mediaType: MediaTypeDefinition | undefined,
+): { ok: true; value: unknown } | { ok: false; mismatch: UnratedMismatch } {
+  if (actual.bodyText === undefined) {
+    return { ok: true, value: actual.body };
+  }
+  // Text read from a file may start with an invisible "byte order mark", which JSON.parse rejects.
+  const text = actual.bodyText.replace(/^﻿/, '');
+  if (text.trim() === '') {
+    return { ok: true, value: undefined };
+  }
+  // Parse JSON when the response says it's JSON, or says nothing and the contract expects JSON.
+  const contentType = actual.contentType?.trim() || mediaType?.mediaType;
+  if (mediaType === undefined || contentType === undefined || !isJsonMediaType(contentType)) {
+    return { ok: true, value: text };
+  }
+  try {
+    return { ok: true, value: JSON.parse(text) };
+  } catch (error) {
+    const reason = error instanceof Error ? error.message.replace(/\.$/, '') : String(error);
+    const shown = text.length > 40 ? `${text.slice(0, 37)}...` : text;
+    return {
+      ok: false,
+      mismatch: {
+        kind: 'invalid-json',
+        path: [],
+        expected: 'valid JSON',
+        received: `text ${JSON.stringify(shown)}`,
+        message: `The body should be JSON, but it isn't valid JSON: ${reason}.`,
+      },
+    };
+  }
 }
 
 function hasNoErrors(mismatches: readonly Mismatch[]): boolean {

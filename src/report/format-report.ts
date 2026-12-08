@@ -41,14 +41,17 @@ export function formatReport(report: Report): string {
 }
 
 function checkLines(check: CheckReport): string[] {
-  const response = check.contentType === undefined ? String(check.statusCode) : `${check.statusCode} ${check.contentType}`;
   const lines = [
+    ...(check.name === undefined ? [] : [labelled('Scenario', check.name)]),
     labelled('Endpoint', check.endpoint),
-    labelled('Response', response),
-    labelled('Matched', describeMatch(check)),
+    labelled('Response', describeResponse(check)),
+    ...(check.requestError === undefined ? [labelled('Matched', describeMatch(check))] : []),
     labelled('Result', describeResult(check)),
     '',
   ];
+  if (check.requestError !== undefined) {
+    return [...lines, 'REQUEST FAILED', check.requestError];
+  }
   if (check.mismatches.length === 0) {
     return [...lines, 'No mismatches found.'];
   }
@@ -96,6 +99,7 @@ function summaryLines(report: Report): string[] {
       ['Failed', summary.failed],
       ['Errors', summary.errors],
       ['Warnings', summary.warnings],
+      ...(summary.requestErrors > 0 ? [['Request errors', summary.requestErrors] as const] : []),
       ...(summary.specificationErrors > 0 ? [['Specification errors', summary.specificationErrors] as const] : []),
     ]),
   ];
@@ -126,8 +130,20 @@ function describeMatch(check: CheckReport): string {
   return `${check.operation}${operationId}${response}`;
 }
 
+/** Such as "200 application/json (45 ms)", or "none" when no response arrived. */
+function describeResponse(check: CheckReport): string {
+  if (check.statusCode === undefined) {
+    return 'none';
+  }
+  const duration = check.durationMs === undefined ? undefined : `(${check.durationMs} ms)`;
+  return [String(check.statusCode), check.contentType, duration].filter((part) => part !== undefined).join(' ');
+}
+
 /** Such as "FAILED (3 errors, 1 warning)" or "PASSED". Counts of zero are left out. */
 function describeResult(check: CheckReport): string {
+  if (check.requestError !== undefined) {
+    return 'FAILED (no response)';
+  }
   const result = check.passed ? 'PASSED' : 'FAILED';
   const counts = [
     check.errors > 0 ? count(check.errors, 'error') : undefined,

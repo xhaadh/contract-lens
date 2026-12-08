@@ -8,6 +8,11 @@ export interface ActualResponse extends ResponseLookup {
    * Leave it out when the response has no body.
    */
   readonly body?: unknown;
+  /**
+   * The response body as text, instead of `body`. ContractLens parses it as
+   * JSON when the content type is JSON, and reports it if it isn't valid JSON.
+   */
+  readonly bodyText?: string;
 }
 
 /** The kinds of difference ContractLens finds between a response and the contract. */
@@ -16,10 +21,12 @@ export type MismatchKind =
   | 'path-not-found'
   | 'method-not-documented'
   | 'status-not-documented'
+  | 'unexpected-status'
   | 'content-type-not-documented'
   | 'content-type-ambiguous'
   | 'missing-body'
   | 'unexpected-body'
+  | 'invalid-json'
   // About values inside the body.
   | 'missing-property'
   | 'unexpected-property'
@@ -68,6 +75,12 @@ export interface ValidateOptions {
    * Kinds that aren't listed keep their default severity.
    */
   readonly severities?: Readonly<Partial<Record<MismatchKind, SeveritySetting>>>;
+  /**
+   * The status code the response should have, such as 200, or a list of
+   * acceptable ones. Any other status is reported as unexpected, even when
+   * the contract documents it.
+   */
+  readonly expectedStatus?: number | readonly number[];
 }
 
 /** The result of validateResponse. */

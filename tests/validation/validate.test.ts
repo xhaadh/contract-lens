@@ -419,6 +419,94 @@ describe('validateResponse', () => {
     });
   });
 
+  describe('the expected status code', () => {
+    it('reports a different status, even when the contract documents it', () => {
+      const result = validateResponse(
+        doctors,
+        { method: 'GET', path: '/doctors/42', status: 404, body: { message: 'No doctor has this ID.' } },
+        { expectedStatus: 200 },
+      );
+
+      expect(summarize(result.mismatches)).toEqual([[[], 'unexpected-status', '200', '404']]);
+    });
+
+    it('accepts any of several expected status codes', () => {
+      const result = validateResponse(
+        doctors,
+        { method: 'GET', path: '/doctors/42', status: 404, body: { message: 'No doctor has this ID.' } },
+        { expectedStatus: [200, 404] },
+      );
+
+      expect(result.valid).toBe(true);
+    });
+
+    it('rejects an invalid expected status', () => {
+      const error = captureError(
+        () => validateResponse(doctors, { method: 'GET', path: '/doctors/42', status: 200 }, { expectedStatus: [] }),
+        TypeError,
+      );
+
+      expect(error.message).toBe(
+        'Expected "expectedStatus" to be an HTTP status code such as 200, or a list of them, but got an array.',
+      );
+    });
+  });
+
+  describe('bodies given as text', () => {
+    const lookup = { method: 'GET', path: '/doctors/42', status: 200 };
+
+    it('parses the text as JSON when the content type is JSON', () => {
+      const bodyText = JSON.stringify({ id: '1', name: 'Dr. John', specialization: 'Cardiology', consultationFee: 500 });
+
+      const result = validateResponse(doctors, { ...lookup, contentType: 'application/json; charset=utf-8', bodyText });
+
+      expect(summarize(result.mismatches)).toEqual([[['id'], 'wrong-type', 'integer', 'string "1"']]);
+    });
+
+    it('reports text that is not valid JSON', () => {
+      const result = validateResponse(doctors, { ...lookup, contentType: 'application/json', bodyText: '{"id": 1,' });
+
+      expect(summarize(result.mismatches)).toEqual([[[], 'invalid-json', 'valid JSON', 'text "{\\"id\\": 1,"']]);
+      expect(result.mismatches[0]?.message).toMatch(/^The body should be JSON, but it isn't valid JSON: .+\.$/);
+    });
+
+    it('uses the text as it is for other content types', () => {
+      const document = parseOpenApiDocument({
+        openapi: '3.0.3',
+        info: { title: 'Test API', version: '1.0.0' },
+        paths: {
+          '/greeting': {
+            get: {
+              responses: { '200': { description: 'OK', content: { 'text/plain': { schema: { type: 'string', maxLength: 3 } } } } },
+            },
+          },
+        },
+      });
+
+      const result = validateResponse(document, {
+        method: 'GET',
+        path: '/greeting',
+        status: 200,
+        contentType: 'text/plain',
+        bodyText: 'hello',
+      });
+
+      expect(summarize(result.mismatches)).toEqual([[[], 'constraint', 'at most 3 characters', 'string "hello"']]);
+    });
+
+    it('treats empty text as no body', () => {
+      const result = validateResponse(doctors, { ...lookup, contentType: 'application/json', bodyText: '' });
+
+      expect(summarize(result.mismatches)).toEqual([[[], 'missing-body', 'a application/json body', 'no body']]);
+    });
+
+    it('rejects a body given both ways', () => {
+      const error = captureError(() => validateResponse(doctors, { ...lookup, body: {}, bodyText: '{}' }), TypeError);
+
+      expect(error.message).toBe('Give the body either as "body" or as "bodyText", not both.');
+    });
+  });
+
   it('includes the checked response, without its body', () => {
     const result = validateResponse(doctors, {
       method: 'get',

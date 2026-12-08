@@ -7,6 +7,7 @@ import {
   OpenApiFileError,
   parseOpenApiDocument,
   validateResponse,
+  type ScenarioResult,
 } from '../../src/index.js';
 import { captureError, captureRejection, fixturePath } from '../helpers.js';
 
@@ -168,6 +169,47 @@ describe('formatReport', () => {
         RULE,
       ].join('\n'),
     );
+  });
+
+  it('shows the name and duration of scenarios, and requests that got no response', () => {
+    const scenarios: ScenarioResult[] = [
+      {
+        name: 'Get a doctor',
+        request: { method: 'GET', path: '/doctors/42', url: 'http://localhost:3000/api/doctors/42' },
+        durationMs: 12,
+        validation: failing,
+      },
+      {
+        name: 'List doctors',
+        request: { method: 'GET', path: '/doctors', url: 'http://localhost:3000/api/doctors' },
+        durationMs: 50,
+        error: { kind: 'timeout', message: 'No response from localhost:3000 within 50 ms.' },
+      },
+    ];
+
+    const text = formatReport(createReport({ scenarios }));
+
+    expect(text).toContain(
+      [
+        'Scenario: Get a doctor',
+        'Endpoint: GET /doctors/42',
+        'Response: 200 application/json (12 ms)',
+        'Matched:  GET /doctors/{doctorId} (getDoctor), response 200',
+        'Result:   FAILED (3 errors, 1 warning)',
+      ].join('\n'),
+    );
+    expect(text).toContain(
+      [
+        'Scenario: List doctors',
+        'Endpoint: GET /doctors',
+        'Response: none',
+        'Result:   FAILED (no response)',
+        '',
+        'REQUEST FAILED',
+        'No response from localhost:3000 within 50 ms.',
+      ].join('\n'),
+    );
+    expect(text).toContain('Request errors:    1');
   });
 
   it('says when no responses were checked', () => {

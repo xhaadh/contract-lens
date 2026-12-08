@@ -79,7 +79,7 @@ export function pickDefaultMediaType(definitions: readonly MediaTypeDefinition[]
 }
 
 /** True for "application/json" and JSON-based types such as "application/problem+json". */
-function isJsonMediaType(mediaType: string): boolean {
+export function isJsonMediaType(mediaType: string): boolean {
   const name = parseMediaType(mediaType);
   return name !== undefined && (name.subtype === 'json' || name.subtype.endsWith('+json'));
 }

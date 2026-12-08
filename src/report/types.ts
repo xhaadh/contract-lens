@@ -1,11 +1,14 @@
 import type { ContractLensError } from '../errors.js';
 import type { OpenApiDocument } from '../openapi/types.js';
+import type { ScenarioResult } from '../scenarios/types.js';
 import type { Mismatch, MismatchKind, ValidationResult } from '../validation/types.js';
 
 /** What a report is made from. */
 export interface ReportInput {
   /** The results of validateResponse, one for each checked response. */
   readonly results?: readonly ValidationResult[];
+  /** The results of runScenarios. */
+  readonly scenarios?: readonly ScenarioResult[];
   /**
    * Problems with the OpenAPI document itself: errors thrown by
    * loadOpenApiDocument, parseOpenApiDocument or validateResponse.
@@ -48,20 +51,30 @@ export interface ReportSummary {
   readonly errors: number;
   /** Mismatches with the severity "warning", across all checks. */
   readonly warnings: number;
+  /** Scenarios that got no response, for example because of a timeout. */
+  readonly requestErrors: number;
   readonly specificationErrors: number;
   /** How many mismatches of each kind were found, such as { "wrong-type": 2 }. */
   readonly mismatchesByKind: Readonly<Partial<Record<MismatchKind, number>>>;
 }
 
-/** The report on one checked response. */
+/** The report on one checked response, or on one scenario. */
 export interface CheckReport {
-  /** True when the response has no mismatches with the severity "error". */
+  /** True when a response arrived and has no mismatches with the severity "error". */
   readonly passed: boolean;
+  /** The scenario's name, for checks that came from runScenarios. */
+  readonly name?: string;
   /** The request, such as "GET /doctors/42". */
   readonly endpoint: string;
-  /** The response's HTTP status code. */
-  readonly statusCode: number;
+  /** The full URL that was requested, for checks that came from runScenarios. */
+  readonly url?: string;
+  /** The response's HTTP status code. Missing when no response arrived. */
+  readonly statusCode?: number;
   readonly contentType?: string;
+  /** How long the request took, in milliseconds. */
+  readonly durationMs?: number;
+  /** Why no response arrived, such as a timeout. */
+  readonly requestError?: string;
   /** The documented operation the request matched, such as "GET /doctors/{doctorId}". */
   readonly operation?: string;
   readonly operationId?: string;

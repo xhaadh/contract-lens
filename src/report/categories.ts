@@ -5,10 +5,12 @@ export const MISMATCH_CATEGORIES: Readonly<Record<MismatchKind, string>> = Objec
   'path-not-found': 'Undocumented path',
   'method-not-documented': 'Undocumented method',
   'status-not-documented': 'Undocumented status code',
+  'unexpected-status': 'Unexpected status code',
   'content-type-not-documented': 'Undocumented content type',
   'content-type-ambiguous': 'Unclear content type',
   'missing-body': 'Missing body',
   'unexpected-body': 'Unexpected body',
+  'invalid-json': 'Invalid JSON',
   'missing-property': 'Missing property',
   'unexpected-property': 'Unexpected property',
   'wrong-type': 'Wrong type',
@@ -23,10 +25,12 @@ const RESPONSE_KINDS: ReadonlySet<MismatchKind> = new Set<MismatchKind>([
   'path-not-found',
   'method-not-documented',
   'status-not-documented',
+  'unexpected-status',
   'content-type-not-documented',
   'content-type-ambiguous',
   'missing-body',
   'unexpected-body',
+  'invalid-json',
 ]);
 
 /** True for mismatches about a value in the body, which have a field to show. */

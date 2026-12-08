@@ -1,6 +1,6 @@
 # ContractLens
 
-> **Status: early development.** ContractLens can check API responses against an OpenAPI contract and produce readable reports, from your own code. It doesn't have a command-line tool yet. It is not published to npm.
+> **Status: early development.** ContractLens can test a running API against an OpenAPI contract and produce readable reports, from your own code. It doesn't have a command-line tool yet. It is not published to npm.
 
 ContractLens is a Node.js tool that checks whether real API responses match the API contract your team agreed on. The contract is written as an [OpenAPI](https://www.openapis.org/) document.
 
@@ -36,7 +36,7 @@ Here `id` and `consultationFee` have the wrong type, `name` is missing, and `doc
 
 1. Your team describes the API in an OpenAPI document, written in YAML or JSON.
 2. ContractLens reads that document.
-3. It gets an actual API response. Today you provide the response yourself. Later, ContractLens will also be able to send requests you have configured.
+3. It gets an actual API response: either one you provide, or one it gets by sending a request you have configured.
 4. It finds the matching endpoint, status code and response schema in the document.
 5. It reports every place where the response differs from the contract.
 
@@ -45,6 +45,123 @@ ContractLens only reports problems. It never changes your frontend or backend co
 ## What works today
 
 The package isn't published yet, but this is how it will be used.
+
+### Testing a running API
+
+Describe the requests to send as scenarios. ContractLens sends them to your API one at a time, in order, and checks each response against the contract:
+
+```ts
+import { createReport, formatReport, loadOpenApiDocument, runScenarios } from 'contractlens';
+
+const api = await loadOpenApiDocument('openapi.yaml');
+const results = await runScenarios(api, {
+  baseUrl: 'http://localhost:3000/api',
+  scenarios: [
+    { name: 'List doctors', method: 'GET', path: '/doctors', expectedStatus: 200 },
+    { name: 'Get a doctor', method: 'GET', path: '/doctors/{doctorId}', pathParams: { doctorId: 42 }, expectedStatus: 200 },
+    { name: 'Get a missing doctor', method: 'GET', path: '/doctors/{doctorId}', pathParams: { doctorId: 999 }, expectedStatus: 404 },
+  ],
+});
+
+console.log(formatReport(createReport({ document: api, scenarios: results })));
+```
+
+```text
+CONTRACTLENS REPORT
+
+Contract: Doctor Directory API 1.0.0 (openapi.yaml)
+
+------------------------------------------------------------
+
+Scenario: List doctors
+Endpoint: GET /doctors
+Response: 200 application/json (65 ms)
+Matched:  GET /doctors (listDoctors), response 200
+Result:   PASSED
+
+No mismatches found.
+
+------------------------------------------------------------
+
+Scenario: Get a doctor
+Endpoint: GET /doctors/42
+Response: 200 application/json (6 ms)
+Matched:  GET /doctors/{doctorId} (getDoctor), response 200
+Result:   FAILED (3 errors, 1 warning)
+
+MISMATCHES FOUND: 4
+
+1. Field:    id
+   Problem:  Wrong type (error)
+   Expected: integer
+   Received: string "42"
+
+...
+
+------------------------------------------------------------
+
+Scenario: Get a missing doctor
+Endpoint: GET /doctors/999
+Response: 404 application/json (9 ms)
+Matched:  GET /doctors/{doctorId} (getDoctor), response 404
+Result:   PASSED
+
+No mismatches found.
+
+------------------------------------------------------------
+
+SUMMARY
+
+Responses checked: 3
+Passed:            2
+Failed:            1
+Errors:            3
+Warnings:          1
+
+...
+
+RESULT: VALIDATION FAILED
+```
+
+A scenario can have these fields:
+
+| Field            | Meaning |
+| ---------------- | ------- |
+| `name`           | A name for reports. Defaults to the method and path. |
+| `method`         | `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD` or `OPTIONS`. |
+| `path`           | The path after the base URL, such as `/doctors/{doctorId}`. |
+| `pathParams`     | Values for the path's parameters, such as `{ doctorId: 42 }`. |
+| `query`          | Query parameters, such as `{ page: 2 }`. A list sends the parameter once for each value. |
+| `headers`        | Extra request headers. |
+| `body`           | The request body. Text is sent as it is, and anything else is sent as JSON. |
+| `auth`           | Authentication for this scenario, instead of the run's. |
+| `expectedStatus` | The status code the response should have, or a list of acceptable ones. |
+| `timeout`        | How long to wait for the response, in milliseconds. |
+
+The run itself takes a `baseUrl`, the `scenarios`, and optionally `headers` and `auth` for every request, a `timeout` (10 seconds by default), `severities`, and `allowUnsafeMethods`.
+
+Authentication can be:
+
+- `{ type: 'bearer', token }`, which sends `Authorization: Bearer <token>`.
+- `{ type: 'basic', username, password }`, which sends HTTP Basic authentication.
+- `{ type: 'apiKey', name, value, in }`, which sends an API key in a header, or in the query string when `in` is `'query'`.
+- `{ type: 'none' }`, which sends no authentication. Use it in a scenario to check how the API answers anonymous requests.
+
+Keep secrets out of your code, for example with `token: process.env.API_TOKEN`. An API key sent in the query string is left out of results and reports.
+
+**Safety.** ContractLens is careful not to change data by accident:
+
+- It only sends the scenarios you configure. It never sends a request just because the contract lists an endpoint.
+- It checks the whole configuration first. If anything is wrong, it sends nothing at all and lists every problem.
+- Each scenario must match an operation the contract documents, so a mistyped path never reaches your server.
+- `POST`, `PUT`, `PATCH` and `DELETE` requests can change data, so they only run when you set `allowUnsafeMethods: true`.
+
+**Good to know:**
+
+- Redirects aren't followed. A redirect is part of what an endpoint returns, so it's checked against the contract like any other response.
+- Requests ask for JSON with `Accept: application/json`, unless a scenario sets its own `Accept` header.
+- A request that gets no response, because of a timeout or a server that can't be reached, fails with a plain explanation, such as "Could not connect to localhost:3000: the connection was refused. Is the server running?"
+- A scenario can't use data from an earlier response yet, such as the ID of a doctor that a previous scenario created.
 
 ### Checking a response and reporting the result
 
@@ -119,6 +236,8 @@ RESULT: VALIDATION FAILED
 
 A report can cover many responses: pass all their results to `createReport`. The report is plain data, so you can also save it as JSON instead of printing it.
 
+If you have the body as text, pass it as `bodyText` instead of `body`. ContractLens parses it as JSON when the content type is JSON, and reports a body that isn't valid JSON. To check the status code as well, pass the status you expect, for example `validateResponse(api, response, { expectedStatus: 200 })`.
+
 `validateResponse` returns the same information as data. `result.valid` is `true` when no mismatch is an error. Each mismatch in `result.mismatches` has a `kind`, a `severity`, a `path` into the body such as `["doctors", 0, "id"]`, what was `expected`, what was `received`, and a `message`. Mismatches are listed in the order of the response body, and missing properties come last.
 
 ### Severities
@@ -127,7 +246,7 @@ Each mismatch is an **error** or a **warning**. Errors are differences that can 
 
 | Severity | Kinds of mismatch |
 | -------- | ----------------- |
-| error    | `path-not-found`, `method-not-documented`, `status-not-documented`, `content-type-not-documented`, `missing-body`, `missing-property`, `wrong-type`, `invalid-value`, `invalid-format`, `constraint`, `no-matching-schema` |
+| error    | `path-not-found`, `method-not-documented`, `status-not-documented`, `unexpected-status`, `content-type-not-documented`, `missing-body`, `invalid-json`, `missing-property`, `wrong-type`, `invalid-value`, `invalid-format`, `constraint`, `no-matching-schema` |
 | warning  | `unexpected-property`, `unexpected-body`, `content-type-ambiguous` |
 
 You can change the severity of any kind, or turn it off:
@@ -242,8 +361,7 @@ How matching works:
 
 None of these features exist yet.
 
-- Sending configured HTTP requests to a running API and checking the responses.
-- A command-line tool, with reports as text or JSON.
+- A command-line tool with a configuration file, and reports as text or JSON.
 - Exit codes that let CI/CD pipelines fail when the contract is broken.
 
 ## Development status
@@ -255,7 +373,7 @@ None of these features exist yet.
 | 3     | API contract resolver              | Done        |
 | 4     | Core response validation engine    | Done        |
 | 5     | Validation report engine           | Done        |
-| 6     | Active HTTP testing                | Not started |
+| 6     | Active HTTP testing                | Done        |
 | 7     | CLI development                    | Not started |
 | 8     | Testing and reliability            | Not started |
 | 9     | CI/CD integration                  | Not started |
