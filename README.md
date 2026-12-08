@@ -1,6 +1,6 @@
 # ContractLens
 
-> **Status: early development.** ContractLens can test a running API against an OpenAPI contract and produce readable reports, from your own code. It doesn't have a command-line tool yet. It is not published to npm.
+> **Status: early development.** ContractLens can test a running API against an OpenAPI contract, from the terminal or from your own code. It is not published to npm yet.
 
 ContractLens is a Node.js tool that checks whether real API responses match the API contract your team agreed on. The contract is written as an [OpenAPI](https://www.openapis.org/) document.
 
@@ -46,9 +46,69 @@ ContractLens only reports problems. It never changes your frontend or backend co
 
 The package isn't published yet, but this is how it will be used.
 
-### Testing a running API
+### Checking an API from the terminal
 
-Describe the requests to send as scenarios. ContractLens sends them to your API one at a time, in order, and checks each response against the contract:
+Put a configuration file named `contractlens.config.yaml` next to your OpenAPI document:
+
+```yaml
+# Where the contract is, relative to this file, and where the API runs.
+spec: openapi.yaml
+baseUrl: http://localhost:3000/api
+
+# ${API_TOKEN} is replaced with the API_TOKEN environment variable.
+auth:
+  type: bearer
+  token: ${API_TOKEN}
+
+scenarios:
+  - name: List doctors
+    method: GET
+    path: /doctors
+    expectedStatus: 200
+
+  - name: Get a doctor
+    method: GET
+    path: /doctors/{doctorId}
+    pathParams:
+      doctorId: 42
+    expectedStatus: 200
+```
+
+Then run the check:
+
+```bash
+npx contractlens check
+```
+
+ContractLens sends each scenario's request, checks every response against the contract, and prints a report like the one in the next section. A JSON file named `contractlens.config.json` works too.
+
+| Option                 | What it does |
+| ---------------------- | ------------ |
+| `-c, --config <file>`  | Use this configuration file. By default, ContractLens looks for `contractlens.config.yaml`, `.yml` or `.json` in the current folder. |
+| `-s, --spec <file>`    | Use this OpenAPI document instead of `spec` in the configuration. |
+| `-b, --base-url <url>` | Send requests to this address instead of `baseUrl`, for example to check a staging server. |
+| `--json`               | Print the report as JSON, for other tools to read. |
+| `-h, --help`           | Show help. |
+| `-v, --version`        | Show the version number. |
+
+The exit code tells scripts and CI/CD pipelines what happened:
+
+| Exit code | Meaning |
+| --------- | ------- |
+| 0         | Every check passed. Warnings are allowed. |
+| 1         | A response broke the contract, or a request got no response. |
+| 2         | ContractLens couldn't run: invalid arguments, an invalid configuration, or problems in the OpenAPI document. |
+
+Good to know:
+
+- The configuration file takes `spec`, plus every run setting described in the next section, such as `timeout`, `headers` and `allowUnsafeMethods`.
+- `spec` is relative to the configuration file. Paths on the command line are relative to the current folder.
+- `${NAME}` is replaced with the environment variable `NAME` anywhere in the configuration. If one isn't set, ContractLens stops before sending anything and says which one is missing.
+- Windows PowerShell 5.1 adds an invisible "byte order mark" when `>` saves the JSON report to a file, and some JSON tools reject it. PowerShell 7 and Git Bash save the file without one.
+
+### Testing a running API from your code
+
+The `check` command is built on `runScenarios`, which you can also call yourself. Describe the requests to send as scenarios. ContractLens sends them to your API one at a time, in order, and checks each response against the contract:
 
 ```ts
 import { createReport, formatReport, loadOpenApiDocument, runScenarios } from 'contractlens';
@@ -361,8 +421,8 @@ How matching works:
 
 None of these features exist yet.
 
-- A command-line tool with a configuration file, and reports as text or JSON.
-- Exit codes that let CI/CD pipelines fail when the contract is broken.
+- Ready-made setups for running ContractLens in GitHub Actions and GitLab CI/CD.
+- Publishing the package to npm.
 
 ## Development status
 
@@ -374,7 +434,7 @@ None of these features exist yet.
 | 4     | Core response validation engine    | Done        |
 | 5     | Validation report engine           | Done        |
 | 6     | Active HTTP testing                | Done        |
-| 7     | CLI development                    | Not started |
+| 7     | CLI development                    | Done        |
 | 8     | Testing and reliability            | Not started |
 | 9     | CI/CD integration                  | Not started |
 | 10    | Documentation and npm publishing   | Not started |
@@ -390,5 +450,5 @@ npm run dev          # recompile automatically whenever you save a file
 npm test             # run the tests once
 npm run test:watch   # re-run the tests whenever you save a file
 npm run typecheck    # check types in src/ and tests/ without compiling
-node dist/cli.js     # run the command-line tool after building
+node dist/cli.js check   # run the command-line tool after building
 ```
