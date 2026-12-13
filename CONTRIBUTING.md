@@ -130,7 +130,7 @@ ContractLens was built in stages:
 | 7     | CLI development                    | Done        |
 | 8     | Testing and reliability            | Done        |
 | 9     | CI/CD integration                  | Done        |
-| 10    | Documentation and npm publishing   | In progress |
+| 10    | Documentation and npm publishing   | Done        |
 | 11    | Advanced features                  | Planned     |
 
 Ideas for the advanced features, once the first version is stable: detecting breaking changes between two versions of a contract, measuring how much of a contract the scenarios cover, more report formats, custom validation rules, a better developer experience, and support for more OpenAPI versions.
