@@ -3,8 +3,12 @@
 # in the pipeline and in merge requests.
 #
 # Copy this job into .gitlab-ci.yml in your project, and change the lines that
-# start your API. ContractLens reads contractlens.config.yaml in the root of
-# your project.
+# start your API. It expects ContractLens to be a development dependency of
+# your project:
+#
+#   npm install --save-dev @xhaadh/contractlens
+#
+# ContractLens reads contractlens.config.yaml in the root of your project.
 contract-check:
   stage: test
   image: node:24

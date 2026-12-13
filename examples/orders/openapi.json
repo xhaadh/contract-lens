@@ -1,0 +1,110 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Order API",
+    "version": "2.1.0",
+    "description": "An example contract in OpenAPI 3.0, written in JSON. It uses allowed values, formats, limits, nullable properties and oneOf."
+  },
+  "paths": {
+    "/orders/{orderId}": {
+      "get": {
+        "operationId": "getOrder",
+        "parameters": [
+          {
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The order with this ID.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Order" }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The order doesn't exist, or the caller may not see it.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Order": {
+        "type": "object",
+        "required": ["id", "status", "createdAt", "items", "total", "couponCode", "payment"],
+        "properties": {
+          "id": { "type": "string" },
+          "status": {
+            "type": "string",
+            "enum": ["pending", "paid", "shipped", "delivered", "cancelled"]
+          },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "$ref": "#/components/schemas/OrderItem" }
+          },
+          "total": { "type": "number", "minimum": 0 },
+          "couponCode": {
+            "type": "string",
+            "nullable": true,
+            "description": "null when the order has no coupon."
+          },
+          "payment": {
+            "oneOf": [
+              { "$ref": "#/components/schemas/CardPayment" },
+              { "$ref": "#/components/schemas/BankTransfer" }
+            ]
+          }
+        }
+      },
+      "OrderItem": {
+        "type": "object",
+        "required": ["productId", "quantity", "unitPrice"],
+        "properties": {
+          "productId": { "type": "string" },
+          "quantity": { "type": "integer", "minimum": 1 },
+          "unitPrice": { "type": "number", "minimum": 0 }
+        }
+      },
+      "CardPayment": {
+        "type": "object",
+        "required": ["method", "last4"],
+        "properties": {
+          "method": { "type": "string", "enum": ["card"] },
+          "last4": {
+            "type": "string",
+            "pattern": "^[0-9]{4}$",
+            "description": "The last four digits of the card number."
+          }
+        }
+      },
+      "BankTransfer": {
+        "type": "object",
+        "required": ["method", "reference"],
+        "properties": {
+          "method": { "type": "string", "enum": ["bank-transfer"] },
+          "reference": { "type": "string" }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "required": ["message"],
+        "properties": {
+          "message": { "type": "string" }
+        }
+      }
+    }
+  }
+}

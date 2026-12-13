@@ -1,13 +1,14 @@
 /**
  * Tests the package the way users get it: built, packed into a .tgz file by
  * `npm pack`, and installed into a new project. Then it runs the real
- * `contractlens` command and imports the library.
+ * `contractlens` command, imports the library, and runs the examples in
+ * examples/ against it.
  *
  * Run it with `npm run test:package`. It's slower than the other tests, and
  * it needs network access, because npm installs the package's dependencies.
  */
-import { exec } from 'node:child_process';
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { exec, spawn, type ChildProcess } from 'node:child_process';
+import { copyFile, cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -122,11 +123,11 @@ async function writeConfig(name = 'contractlens.config.yaml'): Promise<void> {
 }
 
 describe('the packed package', () => {
-  it('contains the compiled code, its types, the README and package.json, and nothing else', () => {
+  it('contains the compiled code, its types, the README, the license and package.json, and nothing else', () => {
     expect(packedFiles).toContain('dist/index.js');
     expect(packedFiles).toContain('dist/index.d.ts');
     expect(packedFiles).toContain('dist/cli.js');
-    expect(packedFiles.filter((file) => !file.startsWith('dist/'))).toEqual(['README.md', 'package.json']);
+    expect(packedFiles.filter((file) => !file.startsWith('dist/')).sort()).toEqual(['LICENSE', 'README.md', 'package.json']);
   });
 });
 
@@ -203,14 +204,14 @@ describe('the library', () => {
   ])}\n`;
 
   it('can be imported as an ES module', async () => {
-    await writeFile(join(project, 'check.mjs'), checkScript('import { loadOpenApiDocument, validateResponse } from "contractlens";'));
+    await writeFile(join(project, 'check.mjs'), checkScript('import { loadOpenApiDocument, validateResponse } from "@xhaadh/contractlens";'));
 
     expect(await run('node check.mjs', project)).toEqual({ exitCode: 0, stdout: expected, stderr: '' });
   });
 
   it('can be loaded with require, in Node.js versions that can require ES modules', async () => {
     // A CommonJS file can't use top-level await, so the check runs inside an async function.
-    const script = ['(async () => {', checkScript('const { loadOpenApiDocument, validateResponse } = require("contractlens");'), '})();'];
+    const script = ['(async () => {', checkScript('const { loadOpenApiDocument, validateResponse } = require("@xhaadh/contractlens");'), '})();'];
     await writeFile(join(project, 'check.cjs'), script.join('\n'));
 
     // Node.js 22.12 warns that require() loading an ES module is experimental. Later versions don't.
@@ -223,7 +224,7 @@ describe('the library', () => {
       files: ['check-types.ts'],
     };
     const source = [
-      'import { loadOpenApiDocument, validateResponse, type MismatchKind, type ValidationResult } from "contractlens";',
+      'import { loadOpenApiDocument, validateResponse, type MismatchKind, type ValidationResult } from "@xhaadh/contractlens";',
       'const document = await loadOpenApiDocument("openapi.yaml");',
       'const result: ValidationResult = validateResponse(document, { method: "GET", path: "/doctors/42", status: 200 });',
       'const kinds: MismatchKind[] = result.mismatches.map((mismatch) => mismatch.kind);',
@@ -236,5 +237,117 @@ describe('the library', () => {
     const tsc = join(root, 'node_modules', 'typescript', 'bin', 'tsc');
 
     expect(await run(`node "${tsc}" -p tsconfig.json`, project)).toEqual({ exitCode: 0, stdout: '', stderr: '' });
+  });
+});
+
+/** A running copy of the example API in examples/doctors/api.mjs. */
+interface ExampleApi {
+  /** Its address, such as "http://127.0.0.1:53121/api". */
+  readonly baseUrl: string;
+  stop(): Promise<void>;
+}
+
+/**
+ * Starts the example API from the project's doctors folder, on a free port.
+ * It's ready once it prints its address.
+ */
+function startExampleApi(...args: string[]): Promise<ExampleApi> {
+  const child = spawn(process.execPath, [join('doctors', 'api.mjs'), '--port', '0', ...args], { cwd: project });
+  return new Promise((resolve, reject) => {
+    let output = '';
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', (chunk: string) => {
+      output += chunk;
+    });
+    child.stdout.on('data', (chunk: string) => {
+      output += chunk;
+      const port = /localhost:(\d+)\/api/.exec(output)?.[1];
+      if (port !== undefined) {
+        resolve({ baseUrl: `http://127.0.0.1:${port}/api`, stop: () => stopProcess(child) });
+      }
+    });
+    child.on('error', reject);
+    // Only matters while starting. Once the API is running, the promise is already resolved.
+    child.on('exit', (code) => reject(new Error(`The example API stopped with exit code ${code}:\n${output}`)));
+  });
+}
+
+function stopProcess(child: ChildProcess): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    child.once('exit', () => resolve());
+    child.kill();
+  });
+}
+
+// The examples import "@xhaadh/contractlens", so they run against the installed package here,
+// exactly as they would in a user's project.
+describe('the examples', () => {
+  let api: ExampleApi | undefined;
+  let brokenApi: ExampleApi | undefined;
+
+  beforeAll(async () => {
+    await cp(join(root, 'examples', 'doctors'), join(project, 'doctors'), { recursive: true });
+    await cp(join(root, 'examples', 'orders'), join(project, 'orders'), { recursive: true });
+    api = await startExampleApi();
+    brokenApi = await startExampleApi('--break-contract');
+  });
+
+  afterAll(async () => {
+    await api?.stop();
+    await brokenApi?.stop();
+  });
+
+  it('doctors/validate-response.mjs finds the mismatches from the README', async () => {
+    const { exitCode, stdout } = await run('node doctors/validate-response.mjs', project);
+
+    expect(exitCode).toBe(1);
+    expect(stdout).toContain('Result:   FAILED (3 errors, 1 warning)');
+  });
+
+  it('doctors/check-mock-data.mjs finds the mistake in the mock data', async () => {
+    const { exitCode, stdout } = await run('node doctors/check-mock-data.mjs', project);
+
+    expect(exitCode).toBe(1);
+    expect(stdout).toContain('Responses checked: 3\nPassed:            2\nFailed:            1');
+    expect(stdout).toContain('1. Field:    consultationFee\n   Problem:  Wrong type (error)');
+  });
+
+  it('orders/validate-response.mjs finds every kind of mistake it describes', async () => {
+    const { exitCode, stdout } = await run('node orders/validate-response.mjs', project);
+
+    expect(exitCode).toBe(1);
+    for (const category of ['Invalid value', 'Invalid format', 'Constraint not met', 'Undocumented status code']) {
+      expect(stdout).toContain(`Problem:  ${category} (error)`);
+    }
+    expect(stdout).toContain('Responses checked: 3\nPassed:            1\nFailed:            2');
+  });
+
+  it('the check command passes for the example API with its configuration file', async () => {
+    const { exitCode, stdout } = await contractlens(`check --config doctors/contractlens.config.yaml --base-url ${api?.baseUrl}`);
+
+    expect(exitCode).toBe(0);
+    expect(stdout).toContain('Responses checked: 5\nPassed:            5');
+  });
+
+  it('the check command fails when the example API breaks its contract', async () => {
+    const { exitCode, stdout } = await contractlens(`check --config doctors/contractlens.config.yaml --base-url ${brokenApi?.baseUrl}`);
+
+    expect(exitCode).toBe(1);
+    // The configuration makes unexpected properties errors.
+    expect(stdout).toContain('Problem:  Unexpected property (error)');
+  });
+
+  it('doctors/run-scenarios.mjs passes for the example API, and fails when it breaks its contract', async () => {
+    const good = await run('node doctors/run-scenarios.mjs', project, { ...process.env, BASE_URL: api?.baseUrl });
+    const broken = await run('node doctors/run-scenarios.mjs', project, { ...process.env, BASE_URL: brokenApi?.baseUrl });
+
+    expect(good).toMatchObject({ exitCode: 0, stderr: '' });
+    expect(good.stdout.trimEnd().endsWith('RESULT: VALIDATION PASSED')).toBe(true);
+    expect(broken).toMatchObject({ exitCode: 1, stderr: '' });
+    expect(broken.stdout.trimEnd().endsWith('RESULT: VALIDATION FAILED')).toBe(true);
   });
 });

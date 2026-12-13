@@ -68,14 +68,14 @@ jobs:
       # curl waits until each one answers.
       - name: Start the example API, and a copy that breaks its contract
         run: |
-          node examples/ci/doctors-api.mjs --port 3000 > api.log 2>&1 &
-          node examples/ci/doctors-api.mjs --port 3001 --break-contract > broken-api.log 2>&1 &
+          node examples/doctors/api.mjs --port 3000 > api.log 2>&1 &
+          node examples/doctors/api.mjs --port 3001 --break-contract > broken-api.log 2>&1 &
           curl --silent --fail --retry 10 --retry-delay 1 --retry-connrefused --output /dev/null http://localhost:3000/api/doctors
           curl --silent --fail --retry 10 --retry-delay 1 --retry-connrefused --output /dev/null http://localhost:3001/api/doctors
 
       - name: Check the API against its contract
         run: >-
-          node dist/cli.js check --config examples/ci/contractlens.config.yaml
+          node dist/cli.js check --config examples/doctors/contractlens.config.yaml
           --json-report reports/contractlens.json --junit-report reports/contractlens.xml
 
       # ContractLens must fail a pipeline when the API breaks its contract. This step
@@ -83,7 +83,7 @@ jobs:
       - name: Check that the broken copy fails the check
         run: |
           status=0
-          node dist/cli.js check --config examples/ci/contractlens.config.yaml \
+          node dist/cli.js check --config examples/doctors/contractlens.config.yaml \
             --base-url http://localhost:3001/api --junit-report reports/broken-api.xml || status=$?
           if [ "$status" -ne 1 ]; then
             echo "Expected exit code 1 for the API that breaks its contract, but got $status."

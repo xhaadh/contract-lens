@@ -1,0 +1,110 @@
+# The contract of the example API in api.mjs: a small directory of doctors.
+# It's the API from the story in the main README.
+openapi: 3.1.0
+info:
+  title: Doctor Directory API
+  version: 1.0.0
+paths:
+  /doctors:
+    get:
+      operationId: listDoctors
+      summary: List doctors, optionally only those with one specialization.
+      parameters:
+        - name: specialization
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The doctors.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Doctor'
+    post:
+      operationId: addDoctor
+      summary: Add a doctor to the directory.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewDoctor'
+      responses:
+        '201':
+          description: The doctor was added.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Doctor'
+        '400':
+          description: The request body isn't a valid doctor.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /doctors/{doctorId}:
+    get:
+      operationId: getDoctor
+      summary: Get one doctor.
+      parameters:
+        - name: doctorId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: The doctor with this ID.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Doctor'
+        '404':
+          description: No doctor has this ID.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  schemas:
+    Doctor:
+      type: object
+      required: [id, name, specialization, consultationFee]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        specialization:
+          type: string
+        consultationFee:
+          type: number
+          minimum: 0
+        email:
+          type: string
+          format: email
+    NewDoctor:
+      type: object
+      required: [name, specialization, consultationFee]
+      properties:
+        name:
+          type: string
+          minLength: 1
+        specialization:
+          type: string
+        consultationFee:
+          type: number
+          minimum: 0
+        email:
+          type: string
+          format: email
+    Error:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string

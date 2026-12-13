@@ -1,8 +1,29 @@
 {
-  "name": "contractlens",
+  "name": "@xhaadh/contractlens",
   "version": "0.1.0",
-  "description": "Validate real API responses against your OpenAPI contract.",
-  "private": true,
+  "description": "Check that real API responses match your OpenAPI contract, from the terminal, your own code or a CI/CD pipeline.",
+  "keywords": [
+    "openapi",
+    "api",
+    "contract",
+    "contract-testing",
+    "api-testing",
+    "validation",
+    "response-validation",
+    "json-schema",
+    "cli",
+    "ci"
+  ],
+  "homepage": "https://github.com/xhaadh/contract-lens#readme",
+  "bugs": {
+    "url": "https://github.com/xhaadh/contract-lens/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/xhaadh/contract-lens.git"
+  },
+  "license": "MIT",
+  "author": "xhaadh (https://github.com/xhaadh)",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -10,7 +31,8 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
-    }
+    },
+    "./package.json": "./package.json"
   },
   "bin": {
     "contractlens": "dist/cli.js"
@@ -21,6 +43,9 @@
   "engines": {
     "node": ">=22.12.0"
   },
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "clean": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\"",
     "build": "npm run clean && tsc -p tsconfig.build.json",
@@ -29,7 +54,8 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:package": "vitest run --config vitest.package.config.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "prepublishOnly": "npm run typecheck && npm test && npm run build"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",

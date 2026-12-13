@@ -1,0 +1,73 @@
+# The requests ContractLens sends to the example API in api.mjs. Start the API
+# with `node examples/doctors/api.mjs`, then run this from the repository's root:
+#
+#   node dist/cli.js check --config examples/doctors/contractlens.config.yaml
+#
+# In your own project, where ContractLens is installed, run `npx contractlens check`
+# instead. With no --config, it reads contractlens.config.yaml in the current folder.
+
+# The OpenAPI document, relative to this file.
+spec: openapi.yaml
+
+# Where the API runs. Scenario paths are added to it. --base-url replaces it.
+baseUrl: http://localhost:3000/api
+
+# Headers for every request.
+headers:
+  X-Request-Source: contractlens
+
+# How long to wait for each response, in milliseconds. The default is 10000.
+timeout: 5000
+
+# The "Add a doctor" scenario sends a POST request, which creates data on the
+# server. ContractLens only sends POST, PUT, PATCH and DELETE requests when this
+# is true. Only point it at a server whose data you can change, such as a test server.
+allowUnsafeMethods: true
+
+# Fail the check when a response has a property that the contract doesn't
+# define. By default, that's only a warning.
+severities:
+  unexpected-property: error
+
+# The example API doesn't need authentication. For an API that does, add this,
+# and set the API_TOKEN environment variable before running the check:
+#
+# auth:
+#   type: bearer
+#   token: ${API_TOKEN}
+
+scenarios:
+  - name: List doctors
+    method: GET
+    path: /doctors
+    expectedStatus: 200
+
+  - name: Find surgeons
+    method: GET
+    path: /doctors
+    query:
+      specialization: Surgery
+    expectedStatus: 200
+
+  - name: Get a doctor
+    method: GET
+    path: /doctors/{doctorId}
+    pathParams:
+      doctorId: 1
+    expectedStatus: 200
+
+  - name: Get a doctor who doesn't exist
+    method: GET
+    path: /doctors/{doctorId}
+    pathParams:
+      doctorId: 999
+    expectedStatus: 404
+
+  - name: Add a doctor
+    method: POST
+    path: /doctors
+    body:
+      name: Dr. Grace
+      specialization: Neurology
+      consultationFee: 700
+    expectedStatus: 201

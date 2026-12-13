@@ -1,0 +1,4 @@
+[
+  { "id": 1, "name": "Dr. John", "specialization": "Cardiology", "consultationFee": 500 },
+  { "id": 2, "name": "Dr. Ada", "specialization": "Surgery", "consultationFee": 650, "email": "ada@example.com" }
+]

@@ -2,8 +2,12 @@
 # every pull request. The job fails when a response breaks the contract.
 #
 # Copy this file to .github/workflows/contract-check.yml in your project, and
-# change the step that starts your API. ContractLens reads
-# contractlens.config.yaml in the root of your project.
+# change the step that starts your API. It expects ContractLens to be a
+# development dependency of your project:
+#
+#   npm install --save-dev @xhaadh/contractlens
+#
+# ContractLens reads contractlens.config.yaml in the root of your project.
 name: API contract
 
 on:
