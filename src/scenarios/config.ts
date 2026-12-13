@@ -124,17 +124,26 @@ function checkBaseUrl(baseUrl: unknown, report: Reporter): void {
     );
     return;
   }
+  // A base URL with an "@" may contain a password, as in "http://ada:secret@localhost",
+  // so messages about it never repeat any part of it.
+  const mayHaveCredentials = baseUrl.includes('@');
   let url: URL;
   try {
     url = new URL(baseUrl);
   } catch {
-    report(['baseUrl'], `"${baseUrl}" isn't a valid URL. Use a full address such as "http://localhost:3000".`);
+    const problem = mayHaveCredentials ? "The base URL isn't a valid URL." : `"${baseUrl}" isn't a valid URL.`;
+    report(['baseUrl'], `${problem} Use a full address such as "http://localhost:3000".`);
     return;
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-    report(['baseUrl'], `Expected an http or https URL, but got "${url.protocol}".`);
+    report(['baseUrl'], mayHaveCredentials ? 'Expected an http or https URL.' : `Expected an http or https URL, but got "${url.protocol}".`);
   } else if (url.search !== '' || url.hash !== '') {
     report(['baseUrl'], 'The base URL can\'t contain a query string or a fragment. Put query parameters in each scenario\'s "query".');
+  }
+  // Reports show the URL of every request, so a username or password in it would end up in
+  // them. Node.js's fetch refuses such URLs anyway.
+  if (url.username !== '' || url.password !== '') {
+    report(['baseUrl'], 'The base URL can\'t contain a username or password, because reports show the URL. Use "auth" with type "basic" instead.');
   }
 }
 

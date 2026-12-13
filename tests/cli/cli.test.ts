@@ -259,6 +259,23 @@ describe('contractlens check', () => {
       expect(server.received).toEqual([]);
     });
 
+    it('when the base URL contains a password, without showing it or saving a report', async () => {
+      await write('contractlens.config.yaml', yamlConfig().replace('http://', 'http://ada:secret@'));
+
+      expect(await contractlens(['check', '--json-report', 'report.json', '--junit-report', 'report.xml'])).toEqual({
+        exitCode: 2,
+        stdout: '',
+        stderr: [
+          'contractlens.config.yaml: Invalid scenario configuration: 1 problem found. No requests were sent.',
+          '  - baseUrl: The base URL can\'t contain a username or password, because reports show the URL. Use "auth" with type "basic" instead.',
+          '',
+        ].join('\n'),
+      });
+      expect(server.received).toEqual([]);
+      expect(existsSync(join(folder, 'report.json'))).toBe(false);
+      expect(existsSync(join(folder, 'report.xml'))).toBe(false);
+    });
+
     it('when --config names a folder', async () => {
       await mkdir(join(folder, 'settings'));
 

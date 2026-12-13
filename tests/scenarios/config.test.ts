@@ -121,6 +121,17 @@ describe('checking the configuration before sending requests', () => {
       'http://localhost:3000/api?debug=1',
       'The base URL can\'t contain a query string or a fragment. Put query parameters in each scenario\'s "query".',
     ],
+    // A username or password must never appear in a message, because messages end up in CI logs.
+    [
+      'http://ada:secret@localhost:3000/api',
+      'The base URL can\'t contain a username or password, because reports show the URL. Use "auth" with type "basic" instead.',
+    ],
+    [
+      'http://secret-token@localhost:3000/api',
+      'The base URL can\'t contain a username or password, because reports show the URL. Use "auth" with type "basic" instead.',
+    ],
+    ['http://ada:secret@localhost:99999/api', 'The base URL isn\'t a valid URL. Use a full address such as "http://localhost:3000".'],
+    ['ada:secret@localhost:3000', 'Expected an http or https URL.'],
   ])('checks the base URL %j', async (url, message) => {
     expect(await issuesOf({ baseUrl: url, scenarios: [] })).toEqual([{ location: ['baseUrl'], message }]);
   });

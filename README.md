@@ -226,7 +226,7 @@ The configuration file is written in YAML or JSON. [examples/doctors/contractlen
 | Setting              | What it is |
 | -------------------- | ---------- |
 | `spec`               | The OpenAPI document, relative to the configuration file. Required, unless you use `--spec`. |
-| `baseUrl`            | Where the API runs, such as `http://localhost:3000/api`. Each scenario's path is added to it. It must be an `http` or `https` address, without a query string or a `#` fragment. Required, unless you use `--base-url`. |
+| `baseUrl`            | Where the API runs, such as `http://localhost:3000/api`. Each scenario's path is added to it. It must be an `http` or `https` address, without a query string or a `#` fragment. Give a username and password with [`auth`](#authentication), not in the URL. Required, unless you use `--base-url`. |
 | `scenarios`          | The requests to send, in order. Required. See [Scenarios](#scenarios). |
 | `headers`            | Headers to send with every request, such as `X-Tenant: demo`. |
 | `auth`               | Authentication for every request. See [Authentication](#authentication). |

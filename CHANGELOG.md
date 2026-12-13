@@ -4,6 +4,10 @@ All notable changes to ContractLens are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Fixed
+
+- A username or password in the base URL, such as `http://ada:secret@localhost:3000/api`, is now rejected before any request is sent. Before, the request failed, and the password appeared in the printed report and in the saved report files. Give the username and password with `auth` instead. Messages about an invalid base URL no longer repeat it when it contains an `@`.
+
 ## [0.1.0] - 2026-12-13
 
 The first public release.
