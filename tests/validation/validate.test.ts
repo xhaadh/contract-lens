@@ -300,6 +300,21 @@ describe('validateResponse', () => {
       ]);
     });
 
+    it('leaves out a oneOf inside a schema the value was not close to', () => {
+      const shape = {
+        oneOf: [
+          { type: 'object', required: ['a'], properties: { a: { oneOf: [{ type: 'string' }, { type: 'integer' }] } } },
+          { type: 'object', required: ['b'], properties: { b: { type: 'string' } } },
+        ],
+      };
+
+      // The second schema is closer: it only misses "b". The first schema has more problems,
+      // because "a" matches neither schema of its own oneOf, and those problems are left out.
+      expect(summarize(mismatchesFor(shape, { a: true }, { version: '3.1.0' }))).toEqual([
+        [['b'], 'missing-property', 'string', 'missing'],
+      ]);
+    });
+
     it('lists every accepted type when the value has none of them', () => {
       expect(summarize(mismatchesFor({ anyOf: [{ type: 'string' }, { type: 'integer' }] }, true))).toEqual([
         [[], 'wrong-type', 'string or integer', 'boolean true'],

@@ -39,7 +39,8 @@ export function findBodyMismatches(validator: DocumentValidator, validate: Valid
       mismatches.push(mismatch);
     }
   }
-  return mismatches.sort((a, b) => compareBodyPositions(a.path, b.path, body));
+  const positions: KeyPositions = new WeakMap();
+  return mismatches.sort((a, b) => compareBodyPositions(a.path, b.path, body, positions));
 }
 
 /**
@@ -49,47 +50,89 @@ export function findBodyMismatches(validator: DocumentValidator, validate: Valid
  * errors of the closest schema.
  */
 function withoutCompositeNoise(errors: readonly ErrorObject[], validator: DocumentValidator): ErrorObject[] {
-  // An "if" error only repeats the errors of its "then" or "else" schema.
-  let remaining = errors.filter((error) => error.keyword !== 'if');
+  // First decide, for every oneOf and anyOf, which errors are noise. Then remove
+  // them all in one pass, so a large body with many failing values stays fast.
+  const noise = new Map<string, number>();
+  const dropped = new Set<ErrorObject>();
+  const replaced = new Map<ErrorObject, ErrorObject>();
 
   for (const composite of errors) {
+    if (composite.keyword === 'if') {
+      // An "if" error only repeats the errors of its "then" or "else" schema.
+      dropped.add(composite);
+      continue;
+    }
+    if (composite.keyword === 'contains') {
+      // Only some items need to match "contains", so the others are allowed not to.
+      // AJV still says why each of them didn't match, which is noise.
+      const items: unknown[] = Array.isArray(composite.data) ? composite.data : [];
+      const itemErrors = items.flatMap((item, index) =>
+        schemaErrors(validator, composite.schema, item, `${composite.instancePath}/${index}`),
+      );
+      addCounts(noise, countByKey(itemErrors));
+      continue;
+    }
     if (composite.keyword !== 'oneOf' && composite.keyword !== 'anyOf') {
       continue;
     }
     const branches: unknown[] = Array.isArray(composite.schema) ? composite.schema : [];
-    const results = branches.map((branch) => branchErrors(validator, branch, composite));
+    const results = branches.map((branch) => schemaErrors(validator, branch, composite.data, composite.instancePath));
     const closest = closestBranch(results, composite.instancePath);
 
     if (closest === undefined) {
       // Every schema expects a different type, so the value simply has the wrong type.
-      remaining = removeCounted(remaining, countByKey(results.flat()));
-      remaining = remaining.map((error) => (error === composite ? combinedTypeError(composite, results) : error));
+      addCounts(noise, countByKey(results.flat()));
+      replaced.set(composite, combinedTypeError(composite, results));
       continue;
     }
 
     // Errors that only the other schemas produced are noise.
-    const noise = countByKey(results.filter((_, index) => index !== closest).flat());
+    const branchNoise = countByKey(results.filter((_, index) => index !== closest).flat());
     for (const error of results[closest] ?? []) {
       const key = errorKey(error);
-      noise.set(key, (noise.get(key) ?? 0) - 1);
+      branchNoise.set(key, (branchNoise.get(key) ?? 0) - 1);
     }
-    remaining = removeCounted(remaining, noise);
+    addCounts(noise, branchNoise);
 
     // When the closest schema's errors explain the problem, the general oneOf error isn't needed.
     if ((results[closest]?.length ?? 0) > 0) {
-      remaining = remaining.filter((error) => error !== composite);
+      dropped.add(composite);
     }
   }
-  return remaining;
+
+  const kept: ErrorObject[] = [];
+  for (const error of errors) {
+    // Noise is removed first, even a oneOf that has a replacement: a oneOf inside a
+    // schema the value wasn't close to is noise as a whole.
+    const key = errorKey(error);
+    const count = noise.get(key) ?? 0;
+    if (count > 0) {
+      noise.set(key, count - 1);
+      continue;
+    }
+    if (!dropped.has(error)) {
+      kept.push(replaced.get(error) ?? error);
+    }
+  }
+  return kept;
 }
 
-/** Checks the composite's value against one of its schemas, with paths relative to the whole body. */
-function branchErrors(validator: DocumentValidator, branch: unknown, composite: ErrorObject): ErrorObject[] {
-  const validate = compileConverted(validator, branch);
-  if (validate(composite.data)) {
+/** Adds the positive counts of `extra` to `total`. */
+function addCounts(total: Map<string, number>, extra: ReadonlyMap<string, number>): void {
+  for (const [key, count] of extra) {
+    if (count > 0) {
+      total.set(key, (total.get(key) ?? 0) + count);
+    }
+  }
+}
+
+/** Checks a value from the body against one schema. `instancePath` is where the value is, so the errors' paths start at the body. */
+function schemaErrors(validator: DocumentValidator, schema: unknown, data: unknown, instancePath: string): ErrorObject[] {
+  const validate = compileConverted(validator, schema);
+  if (validate(data)) {
     return [];
   }
-  return (validate.errors ?? []).map((error) => ({ ...error, instancePath: composite.instancePath + error.instancePath }));
+  return (validate.errors ?? []).map((error) => ({ ...error, instancePath: instancePath + error.instancePath }));
 }
 
 /**
@@ -139,19 +182,6 @@ function countByKey(errors: readonly ErrorObject[]): Map<string, number> {
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
   return counts;
-}
-
-/** Removes as many errors with each key as the counts say. */
-function removeCounted(errors: readonly ErrorObject[], counts: Map<string, number>): ErrorObject[] {
-  return errors.filter((error) => {
-    const key = errorKey(error);
-    const remaining = counts.get(key) ?? 0;
-    if (remaining <= 0) {
-      return true;
-    }
-    counts.set(key, remaining - 1);
-    return false;
-  });
 }
 
 function toMismatch(error: ErrorObject, body: unknown, validator: DocumentValidator): UnratedMismatch | undefined {
@@ -225,6 +255,17 @@ function toMismatch(error: ErrorObject, body: unknown, validator: DocumentValida
     case 'minItems':
     case 'maxItems':
       return expectation('constraint', path, `${limitWord(error.keyword)} ${count(Number(params.limit), 'item')}`, data);
+    case 'items':
+    case 'unevaluatedItems':
+      // The array has more items than the contract describes, for example after prefixItems with items: false.
+      return expectation('constraint', path, `at most ${count(Number(params.limit), 'item')}`, data);
+    case 'contains': {
+      const min = Number(params.minContains);
+      const max = typeof params.maxContains === 'number' ? params.maxContains : undefined;
+      const amount =
+        max === undefined ? `at least ${count(min, 'item')}` : max === min ? `exactly ${count(min, 'item')}` : `${min} to ${count(max, 'item')}`;
+      return expectation('constraint', path, `${amount} matching the "contains" schema`, data);
+    }
     case 'uniqueItems': {
       const positions = [Number(params.i), Number(params.j)].sort((a, b) => a - b);
       const received = `items ${positions.join(' and ')} are the same`;
@@ -265,7 +306,7 @@ function toMismatch(error: ErrorObject, body: unknown, validator: DocumentValida
         ? unexpectedProperty(path, data)
         : mismatch('no-matching-schema', path, 'no value here', describeData(data), "The contract doesn't allow a value here.");
     default: {
-      // Rarer keywords, such as contains. AJV's own wording reads like "must contain at least 1 valid item(s)".
+      // Any keyword without wording of its own above. AJV's message reads like "must match ...".
       const rule = error.message ?? 'must be valid';
       return mismatch('constraint', path, rule, describeData(data), `The value ${rule}, but received ${describeData(data)}.`);
     }
@@ -343,23 +384,33 @@ function toBodyPath(instancePath: string, body: unknown): BodyPath {
  * property in its object. Properties missing from the body come after the
  * ones that are present.
  */
-function compareBodyPositions(a: BodyPath, b: BodyPath, body: unknown): number {
+function compareBodyPositions(a: BodyPath, b: BodyPath, body: unknown, positions: KeyPositions): number {
   let current = body;
   for (let index = 0; index < Math.min(a.length, b.length); index++) {
     const keyA = a[index] ?? '';
     const keyB = b[index] ?? '';
     if (keyA !== keyB) {
-      return positionOf(keyA, current) - positionOf(keyB, current);
+      return positionOf(keyA, current, positions) - positionOf(keyB, current, positions);
     }
     current = valueOf(current, keyA);
   }
   return a.length - b.length;
 }
 
-function positionOf(key: string | number, container: unknown): number {
+/** The position of each property in its object, looked up once per object while sorting. */
+type KeyPositions = WeakMap<object, Map<string, number>>;
+
+function positionOf(key: string | number, container: unknown, positions: KeyPositions): number {
   if (typeof key === 'number') {
     return key;
   }
-  const position = isJsonObject(container) ? Object.keys(container).indexOf(key) : -1;
-  return position === -1 ? Number.MAX_SAFE_INTEGER : position;
+  if (!isJsonObject(container)) {
+    return Number.MAX_SAFE_INTEGER;
+  }
+  let keys = positions.get(container);
+  if (keys === undefined) {
+    keys = new Map(Object.keys(container).map((name, index) => [name, index]));
+    positions.set(container, keys);
+  }
+  return keys.get(key) ?? Number.MAX_SAFE_INTEGER;
 }

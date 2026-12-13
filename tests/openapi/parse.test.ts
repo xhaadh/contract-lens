@@ -568,6 +568,70 @@ describe('parseOpenApiDocument', () => {
     });
   });
 
+  describe('parts with the wrong shape', () => {
+    const okResponse = (fields: Record<string, unknown>): Record<string, unknown> => ({ '200': { description: 'OK', ...fields } });
+
+    it.each([
+      [
+        'paths as a list',
+        openApi('3.0.3', { paths: ['/items'] }),
+        ['paths'],
+        'Expected an object that maps paths such as "/doctors" to their operations, but found an array.',
+      ],
+      [
+        'a path item that refers to text',
+        openApi('3.1.0', { paths: { '/items': { $ref: '#/x-items' } }, 'x-items': 'GET only' }),
+        ['x-items'],
+        'Expected a path item object, but found the string "GET only".',
+      ],
+      [
+        'responses as text',
+        withResponses('200 OK'),
+        RESPONSES_LOCATION,
+        'Expected an object that maps status codes to responses, but found the string "200 OK".',
+      ],
+      [
+        'content as text',
+        withResponses(okResponse({ content: 'application/json' })),
+        [...RESPONSES_LOCATION, '200', 'content'],
+        'Expected an object that maps media types such as "application/json" to their details, but found the string "application/json".',
+      ],
+      [
+        'a media type given as text',
+        withResponses(okResponse({ content: { 'application/json': 'Doctor' } })),
+        [...RESPONSES_LOCATION, '200', 'content', 'application/json'],
+        'Expected a media type object, but found the string "Doctor".',
+      ],
+      [
+        'a reference that is not text',
+        withSchema({ $ref: 42 }),
+        [...SCHEMA_LOCATION, '$ref'],
+        'Expected a reference such as "#/components/schemas/Doctor", but found the number 42.',
+      ],
+      ['an empty list of types', withSchema({ type: [] }, { version: '3.1.0' }), [...SCHEMA_LOCATION, 'type'], 'Expected at least one type.'],
+      [
+        'a type that is not text',
+        withSchema({ type: ['string', 5] }, { version: '3.1.0' }),
+        [...SCHEMA_LOCATION, 'type', 1],
+        'Expected a type name such as "string", but found the number 5.',
+      ],
+      [
+        'a pattern that is not text',
+        withSchema({ type: 'string', pattern: 5 }),
+        [...SCHEMA_LOCATION, 'pattern'],
+        'Expected a regular expression such as "^[A-Z]+$", but found the number 5.',
+      ],
+      [
+        'properties as a list',
+        withSchema({ type: 'object', properties: ['name'] }),
+        [...SCHEMA_LOCATION, 'properties'],
+        'Expected an object that maps names to schemas, but found an array.',
+      ],
+    ])('reports %s', (_, data, location, message) => {
+      expect(issuesOf(data)).toEqual([{ location, message }]);
+    });
+  });
+
   describe('errors', () => {
     it('lists every problem in the error message', () => {
       const data = openApi('3.0.3', { info: { title: 'Test API' }, paths: { doctors: {} } });

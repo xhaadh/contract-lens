@@ -347,8 +347,8 @@ These are problems in the OpenAPI document itself, not in the API responses.
 
 - **The response as a whole:** that the path, method, status code and content type are documented, and that a body is present exactly when the contract documents one.
 - **Properties:** missing required properties, wrong types and unexpected properties, at any depth inside objects and arrays.
-- **Values:** allowed values (`enum` and `const`), formats such as `date-time`, `email` and `uuid`, number limits, string lengths and patterns, and array sizes and duplicates.
-- **Combined schemas:** `allOf`, `oneOf` and `anyOf`. When a value matches none of the schemas in a `oneOf` or `anyOf`, only the problems of the closest schema are reported.
+- **Values:** allowed values (`enum` and `const`), formats such as `date-time`, `email` and `uuid`, number limits and `multipleOf`, string lengths and patterns, array sizes, duplicates and `contains`, and the number of properties in an object.
+- **Combined schemas:** `allOf`, `oneOf`, `anyOf`, `not` and `if`/`then`/`else`. When a value matches none of the schemas in a `oneOf` or `anyOf`, only the problems of the closest schema are reported.
 
 Rules worth knowing:
 
@@ -435,7 +435,7 @@ None of these features exist yet.
 | 5     | Validation report engine           | Done        |
 | 6     | Active HTTP testing                | Done        |
 | 7     | CLI development                    | Done        |
-| 8     | Testing and reliability            | Not started |
+| 8     | Testing and reliability            | Done        |
 | 9     | CI/CD integration                  | Not started |
 | 10    | Documentation and npm publishing   | Not started |
 
@@ -448,7 +448,17 @@ npm install          # install the development tools
 npm run build        # compile src/ into dist/
 npm run dev          # recompile automatically whenever you save a file
 npm test             # run the tests once
-npm run test:watch   # re-run the tests whenever you save a file
 npm run typecheck    # check types in src/ and tests/ without compiling
 node dist/cli.js check   # run the command-line tool after building
 ```
+
+### Tests
+
+| Command                 | What it does |
+| ----------------------- | ------------ |
+| `npm test`              | Runs the unit and integration tests once, in a few seconds. They need no network access: requests go to small test servers on your own computer. |
+| `npm run test:watch`    | Runs the same tests again whenever you save a file. |
+| `npm run test:coverage` | Runs the same tests and measures coverage: which lines of `src/` the tests run. It fails if coverage drops below the thresholds in `vitest.config.ts`. Open `coverage/index.html` to see each file line by line. |
+| `npm run test:package`  | Builds and packs the package, installs it into a new project, and runs the real `contractlens` command there, the way users will. It takes about 20 seconds and needs network access to install dependencies. |
+
+The tests are in `tests/`, in folders that match the ones in `src/`. `tests/integration/` checks realistic contracts from start to finish, and `tests/fixtures/openapi/` holds the OpenAPI documents the tests use.

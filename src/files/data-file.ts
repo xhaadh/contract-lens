@@ -34,8 +34,9 @@ const FORMATS_BY_EXTENSION: Readonly<Record<string, FileFormat>> = {
  * @param createError Creates the error that is thrown when the file can't be read or parsed.
  */
 export async function readDataFile(filePath: string, label: string, createError: FileErrorFactory): Promise<unknown> {
-  const format = detectFormat(filePath, createError);
+  // Read first, so that a missing file or a folder is reported as that, even when its name has no extension.
   const text = await readText(filePath, label, createError);
+  const format = detectFormat(filePath, createError);
   return format === 'json' ? parseJson(text, filePath, createError) : parseYaml(text, filePath, createError);
 }
 

@@ -257,6 +257,33 @@ describe('contractlens check', () => {
       expect(server.received).toEqual([]);
     });
 
+    it('when --config names a folder', async () => {
+      await mkdir(join(folder, 'settings'));
+
+      expect(await contractlens(['check', '--config', 'settings'])).toEqual({
+        exitCode: 2,
+        stdout: '',
+        stderr: `Expected a configuration file, but found a folder: ${join(folder, 'settings')}\n`,
+      });
+    });
+
+    it.each([
+      [
+        'a list instead of an object',
+        () => '- spec: openapi.yaml\n',
+        'contractlens.config.yaml must contain an object with "spec", "baseUrl" and "scenarios", but it contains an array.',
+      ],
+      [
+        'a number as "spec"',
+        () => yamlConfig().replace('spec: openapi.yaml', 'spec: 42'),
+        'In contractlens.config.yaml, "spec" must be the path of an OpenAPI file, such as "openapi.yaml", but it is the number 42.',
+      ],
+    ])('when the configuration has %s', async (_, config, message) => {
+      await write('contractlens.config.yaml', config());
+
+      expect(await contractlens(['check'])).toEqual({ exitCode: 2, stdout: '', stderr: `${message}\n` });
+    });
+
     it('when the OpenAPI document has problems, which it shows in the report', async () => {
       await write('openapi.yaml', 'openapi: 3.0.3\ninfo:\n  title: Broken API\npaths: {}\n');
       await write('contractlens.config.yaml', yamlConfig());
@@ -269,5 +296,50 @@ describe('contractlens check', () => {
       );
       expect(server.received).toEqual([]);
     });
+
+    it('when a schema in the OpenAPI document cannot be used, which it finds once a response arrives', async () => {
+      const contract = readFileSync(fixturePath('doctors-3.0.yaml'), 'utf8');
+      // AJV can't compile minLength with text instead of a number.
+      await write('openapi.yaml', contract.replace(/(\r?\n {8}name:\r?\n {10}type: string\r?\n)/, '$1          minLength: three\n'));
+      await write('contractlens.config.yaml', yamlConfig());
+
+      const { exitCode, stdout } = await contractlens(['check']);
+
+      expect(exitCode).toBe(2);
+      expect(stdout).toContain('SPECIFICATION ERRORS: 1');
+      expect(stdout).toContain("This schema can't be used to check responses:");
+      expect(stdout).toContain('Location: paths["/doctors/{doctorId}"].get.responses["200"].content["application/json"].schema');
+      expect(server.received).toHaveLength(1);
+    });
+  });
+
+  it('shows the full path of an OpenAPI document outside the current folder', async () => {
+    await write('contractlens.config.yaml', yamlConfig());
+
+    const { exitCode, stdout } = await contractlens(['check', '--spec', fixturePath('doctors-3.0.yaml'), '--json']);
+
+    expect(exitCode).toBe(0);
+    expect(JSON.parse(stdout)).toMatchObject({ contract: { source: fixturePath('doctors-3.0.yaml') } });
+  });
+
+  it('exits with 2 and asks for a bug report when something unexpected goes wrong', async () => {
+    await write('contractlens.config.yaml', yamlConfig());
+    let stderr = '';
+
+    const exitCode = await runCli(['check'], {
+      stdout: () => {
+        throw new Error('The terminal is gone.');
+      },
+      stderr: (text) => {
+        stderr += text;
+      },
+      cwd: folder,
+      env: {},
+    });
+
+    expect(exitCode).toBe(2);
+    expect(stderr).toMatch(
+      /^ContractLens stopped because of an unexpected error\. This is a bug in ContractLens\.\nError: The terminal is gone\.\n {4}at /,
+    );
   });
 });

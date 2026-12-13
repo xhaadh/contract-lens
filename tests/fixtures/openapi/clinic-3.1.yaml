@@ -1,0 +1,326 @@
+# A realistic OpenAPI 3.1 contract that uses many features together:
+# shared parameters and responses, nested and recursive schemas, oneOf,
+# nullable types, formats, status code ranges, default responses and
+# paths with several parameters.
+openapi: 3.1.0
+info:
+  title: Clinic Scheduling API
+  version: 2.3.0
+servers:
+  - url: https://api.example.com/v2
+security:
+  - bearerAuth: []
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      security: []
+      responses:
+        '200':
+          description: The service is running.
+          content:
+            text/plain:
+              schema:
+                type: string
+                enum: [ok]
+  /clinics/{clinicId}/doctors:
+    parameters:
+      - $ref: '#/components/parameters/ClinicId'
+    get:
+      operationId: listDoctors
+      parameters:
+        - name: specialty
+          in: query
+          schema:
+            $ref: '#/components/schemas/Specialty'
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: One page of the clinic's doctors.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DoctorPage'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /clinics/{clinicId}/doctors/search:
+    parameters:
+      - $ref: '#/components/parameters/ClinicId'
+    get:
+      operationId: searchDoctors
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Doctors whose names match.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DoctorPage'
+  /clinics/{clinicId}/doctors/{doctorId}:
+    parameters:
+      - $ref: '#/components/parameters/ClinicId'
+      - $ref: '#/components/parameters/DoctorId'
+    get:
+      operationId: getDoctor
+      responses:
+        '200':
+          description: The doctor.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Doctor'
+        4XX:
+          $ref: '#/components/responses/Problem'
+  /clinics/{clinicId}/doctors/{doctorId}/slots/{date}:
+    parameters:
+      - $ref: '#/components/parameters/ClinicId'
+      - $ref: '#/components/parameters/DoctorId'
+      - name: date
+        in: path
+        required: true
+        schema:
+          type: string
+          format: date
+    get:
+      operationId: listSlots
+      responses:
+        '200':
+          description: The doctor's free slots on this day.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Slot'
+  /clinics/{clinicId}/reports/{year}-{month}.csv:
+    parameters:
+      - $ref: '#/components/parameters/ClinicId'
+      - name: year
+        in: path
+        required: true
+        schema:
+          type: integer
+      - name: month
+        in: path
+        required: true
+        schema:
+          type: integer
+    get:
+      operationId: getMonthlyReport
+      responses:
+        '200':
+          description: The month's appointments as CSV.
+          content:
+            text/csv:
+              schema:
+                type: string
+                minLength: 1
+  /appointments/{appointmentId}:
+    parameters:
+      - name: appointmentId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getAppointment
+      responses:
+        '200':
+          description: The appointment.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Appointment'
+        default:
+          $ref: '#/components/responses/Problem'
+    delete:
+      operationId: cancelAppointment
+      responses:
+        '204':
+          description: The appointment was cancelled.
+        default:
+          $ref: '#/components/responses/Problem'
+components:
+  parameters:
+    ClinicId:
+      name: clinicId
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: '^clinic-[0-9]+$'
+    DoctorId:
+      name: doctorId
+      in: path
+      required: true
+      schema:
+        type: integer
+  responses:
+    NotFound:
+      description: Nothing has this ID.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Problem:
+      description: Something went wrong.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+  schemas:
+    Specialty:
+      type: string
+      enum: [cardiology, dermatology, pediatrics, surgery]
+    Doctor:
+      type: object
+      required: [id, name, specialties, contact]
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        name:
+          type: string
+          minLength: 1
+        specialties:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/Specialty'
+        contact:
+          type: object
+          required: [email]
+          properties:
+            email:
+              type: string
+              format: email
+            phone:
+              type: [string, 'null']
+              pattern: '^\+[0-9 ]+$'
+        address:
+          $ref: '#/components/schemas/Address'
+        rating:
+          type: number
+          minimum: 0
+          maximum: 5
+    Address:
+      type: object
+      required: [street, city, country]
+      properties:
+        street:
+          type: string
+        city:
+          type: string
+        postalCode:
+          type: string
+        country:
+          description: A two-letter country code, such as "NL".
+          type: string
+          minLength: 2
+          maxLength: 2
+    DoctorPage:
+      type: object
+      required: [items, page, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Doctor'
+        page:
+          type: integer
+          minimum: 1
+        total:
+          type: integer
+          minimum: 0
+        next:
+          type: [string, 'null']
+          format: uri
+    Slot:
+      type: object
+      required: [startsAt, minutes]
+      properties:
+        startsAt:
+          type: string
+          format: date-time
+        minutes:
+          type: integer
+          enum: [15, 30, 60]
+    Appointment:
+      type: object
+      required: [id, status, startsAt, patient, payment]
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        status:
+          type: string
+          enum: [booked, cancelled, completed]
+        startsAt:
+          type: string
+          format: date-time
+        notes:
+          type: [string, 'null']
+          maxLength: 500
+        patient:
+          type: object
+          required: [name, birthDate]
+          properties:
+            name:
+              type: string
+            birthDate:
+              type: string
+              format: date
+        payment:
+          oneOf:
+            - $ref: '#/components/schemas/CardPayment'
+            - $ref: '#/components/schemas/InsurancePayment'
+    CardPayment:
+      type: object
+      required: [method, last4]
+      properties:
+        method:
+          const: card
+        last4:
+          type: string
+          pattern: '^[0-9]{4}$'
+    InsurancePayment:
+      type: object
+      required: [method, provider, policyNumber]
+      properties:
+        method:
+          const: insurance
+        provider:
+          type: string
+        policyNumber:
+          type: string
+    Problem:
+      type: object
+      required: [title, status]
+      properties:
+        type:
+          type: string
+          format: uri-reference
+        title:
+          type: string
+        status:
+          type: integer
+          minimum: 400
+          maximum: 599
+        detail:
+          type: string
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer

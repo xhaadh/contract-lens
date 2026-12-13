@@ -125,6 +125,164 @@ describe('checking the configuration before sending requests', () => {
     expect(await issuesOf({ baseUrl: url, scenarios: [] })).toEqual([{ location: ['baseUrl'], message }]);
   });
 
+  it.each([
+    [{ bseUrl: baseUrl }, ['bseUrl'], `Unknown field "bseUrl". Valid fields are: baseUrl, scenarios, headers, auth, timeout, allowUnsafeMethods, severities.`],
+    [{ baseUrl: 3000 }, ['baseUrl'], 'Expected a URL such as "http://localhost:3000", but got the number 3000.'],
+    [{ scenarios: undefined }, ['scenarios'], 'Required field is missing. Add a list of scenarios to run.'],
+    [{ scenarios: { method: 'GET', path: '/doctors' } }, ['scenarios'], 'Expected a list of scenarios, but got an object.'],
+    [{ allowUnsafeMethods: 'yes' }, ['allowUnsafeMethods'], 'Expected true or false, but got the string "yes".'],
+    [
+      { severities: { 'wrong-typ': 'warning' } },
+      ['severities'],
+      expect.stringMatching(/^Unknown mismatch kind "wrong-typ" in "severities"\. Valid kinds are: path-not-found, /) as unknown,
+    ],
+    [
+      { timeout: 3_000_000_000 },
+      ['timeout'],
+      'Expected at most 2147483647 milliseconds, about 24 days, which is the longest wait Node.js supports, but got 3000000000.',
+    ],
+    [
+      { headers: 'X-Run: yes' },
+      ['headers'],
+      'Expected an object of header names and values, such as { "X-Request-Id": "42" }, but got the string "X-Run: yes".',
+    ],
+    [{ headers: { 'X-Count': 3 } }, ['headers', 'X-Count'], "Expected the header's value to be a string, but got the number 3."],
+    [
+      { headers: { 'X Run': 'yes' } },
+      ['headers', 'X Run'],
+      '"X Run" isn\'t a valid header name, or its value contains characters a header can\'t have.',
+    ],
+    [
+      { headers: { 'X-Note': 'first line\nsecond line' } },
+      ['headers', 'X-Note'],
+      '"X-Note" isn\'t a valid header name, or its value contains characters a header can\'t have.',
+    ],
+    [
+      { auth: { type: 'oauth', token: 'abc' } },
+      ['auth'],
+      'Expected authentication such as { "type": "bearer", "token": "..." }. The type must be one of: bearer, basic, apiKey, none.',
+    ],
+  ])('reports a problem in the run settings: %j', async (settings, location, message) => {
+    expect(await issuesOf({ baseUrl, scenarios: [], ...settings })).toEqual([{ location, message }]);
+  });
+
+  /** An object that contains itself, which JSON can't represent. */
+  const loop: Record<string, unknown> = { name: 'Dr. Ada' };
+  loop.self = loop;
+
+  it.each([
+    ['GET /doctors', [], 'Expected a scenario with "method" and "path", but got the string "GET /doctors".'],
+    [{ method: 'GET', path: '/doctors', name: ' ' }, ['name'], 'Expected a name for reports, such as "Get a doctor", but got the string " ".'],
+    [{ path: '/doctors' }, ['method'], 'Required field is missing. Add an HTTP method such as "GET".'],
+    [{ method: 1, path: '/doctors' }, ['method'], 'Expected an HTTP method such as "GET", but got the number 1.'],
+    [{ method: 'GET' }, ['path'], 'Required field is missing. Add a path such as "/doctors".'],
+    [{ method: 'GET', path: ['doctors'] }, ['path'], 'Expected a path such as "/doctors", but got an array.'],
+    [{ method: 'GET', path: 'doctors' }, ['path'], 'Paths must start with "/", such as "/doctors".'],
+    [{ method: 'GET', path: '/doctors/{doctorId' }, ['path'], 'Path parameter "{doctorId" is missing its closing "}".'],
+    [
+      { method: 'GET', path: '/doctors/{doctorId}', pathParams: [42] },
+      ['pathParams'],
+      'Expected an object of parameter values, such as { "doctorId": 42 }, but got an array.',
+    ],
+    [
+      { method: 'GET', path: '/doctors', pathParams: { doctorId: 42 } },
+      ['pathParams', 'doctorId'],
+      'The path has no parameter named "doctorId". The path has no parameters.',
+    ],
+    [
+      { method: 'GET', path: '/doctors/{doctorId}', pathParams: { doctorId: '' } },
+      ['pathParams', 'doctorId'],
+      'Expected a non-empty string, a number or a boolean, but got the string "".',
+    ],
+    [
+      { method: 'GET', path: '/doctors/{doctorId}', pathParams: { doctorId: { id: 42 } } },
+      ['pathParams', 'doctorId'],
+      'Expected a non-empty string, a number or a boolean, but got an object.',
+    ],
+    [
+      { method: 'GET', path: '/doctors', query: 'page=2' },
+      ['query'],
+      'Expected an object of query parameters, such as { "page": 2 }, but got the string "page=2".',
+    ],
+    [
+      { method: 'GET', path: '/doctors', query: { filter: { name: 'Ada' } } },
+      ['query', 'filter'],
+      'Expected a string, a number, a boolean or a list of them, but got an object.',
+    ],
+    [
+      { method: 'GET', path: '/doctors', query: { tag: ['a', null] } },
+      ['query', 'tag'],
+      'Expected a string, a number, a boolean or a list of them, but got an array.',
+    ],
+    [
+      { method: 'POST', path: '/doctors', body: () => 'Dr. Ada' },
+      ['body'],
+      'Expected text or a value that can be sent as JSON, but got a function.',
+    ],
+    [{ method: 'POST', path: '/doctors', body: loop }, ['body'], "The body can't be sent as JSON: Converting circular structure to JSON."],
+    [{ method: 'POST', path: '/doctors', body: { fee: 10n } }, ['body'], "The body can't be sent as JSON: Do not know how to serialize a BigInt."],
+    [{ method: 'GET', path: '/doctors', auth: { type: 'bearer', token: '' } }, ['auth', 'token'], 'Expected a non-empty string, but got the string "".'],
+    [
+      { method: 'GET', path: '/doctors', auth: { type: 'apiKey', name: 'key', value: 'abc', in: 'cookie' } },
+      ['auth', 'in'],
+      'Expected "header" or "query", but got the string "cookie".',
+    ],
+    [
+      { method: 'GET', path: '/doctors', auth: { type: 'apiKey', name: 'API key', value: 'abc' } },
+      ['auth', 'name'],
+      '"API key" isn\'t a valid header name.',
+    ],
+    [
+      { method: 'GET', path: '/doctors', expectedStatus: [200, 999] },
+      ['expectedStatus'],
+      'Expected a status code from 100 to 599, such as 200, or a list of them, but got an array.',
+    ],
+    [
+      { method: 'GET', path: '/doctors', timeout: 2_147_483_648 },
+      ['timeout'],
+      'Expected at most 2147483647 milliseconds, about 24 days, which is the longest wait Node.js supports, but got 2147483648.',
+    ],
+  ])('reports a problem in a scenario: %o', async (scenario, field, message) => {
+    expect(await scenarioIssues([scenario], { allowUnsafeMethods: true })).toEqual([{ location: ['scenarios', 0, ...field], message }]);
+  });
+
+  it('reports each missing field of basic authentication', async () => {
+    expect(await scenarioIssues([{ method: 'GET', path: '/doctors', auth: { type: 'basic' } }])).toEqual([
+      { location: ['scenarios', 0, 'auth', 'username'], message: 'Required for "basic" authentication.' },
+      { location: ['scenarios', 0, 'auth', 'password'], message: 'Required for "basic" authentication.' },
+    ]);
+  });
+
+  it('accepts a configuration that uses every setting correctly', async () => {
+    const config: RunConfig = {
+      baseUrl,
+      headers: { 'X-Run': 'nightly' },
+      auth: { type: 'basic', username: 'ada', password: '' },
+      timeout: 2_147_483_647,
+      allowUnsafeMethods: true,
+      severities: { 'unexpected-property': 'error', 'wrong-type': 'off' },
+      scenarios: [
+        {
+          name: 'Find doctors',
+          method: 'get',
+          path: '/doctors',
+          query: { name: 'Ada', tag: ['a', 'b'], page: 2, active: true },
+          headers: { 'X-Scenario': 'list' },
+          auth: { type: 'apiKey', name: 'api key', value: 'abc', in: 'query' },
+          expectedStatus: [200, 404],
+          timeout: 1000,
+        },
+        { method: 'POST', path: '/doctors', body: { name: 'Dr. Ada' }, auth: { type: 'none' } },
+        { method: 'DELETE', path: '/doctors/{doctorId}', pathParams: { doctorId: 42 } },
+      ],
+    };
+
+    // Nothing listens at baseUrl, so each request fails, but only after the configuration was accepted.
+    const results = await runScenarios(doctors, config);
+
+    expect(results.map((result) => 'error' in result && result.error.kind)).toEqual(['network', 'network', 'network']);
+  });
+
   it('lists every problem at once', async () => {
     const error = await captureRejection(
       runScenarios(doctors, { baseUrl: 'ftp://example.com', scenarios: [{ method: 'GET', path: '/nurses' }], timeout: 0 }),

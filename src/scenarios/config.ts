@@ -285,8 +285,9 @@ function checkBody(body: unknown, method: string | undefined, location: Document
       report(location, `Expected text or a value that can be sent as JSON, but got ${describeValue(body)}.`);
     }
   } catch (error) {
-    // For example, an object that contains itself.
-    const reason = error instanceof Error ? error.message : String(error);
+    // For example, an object that contains itself. Node's message goes on for several
+    // lines with arrows that point at the loop, so keep only its first line.
+    const reason = (error instanceof Error ? error.message : String(error)).split('\n')[0];
     report(location, `The body can't be sent as JSON: ${reason}.`);
   }
 }
@@ -342,12 +343,20 @@ function checkExpectedStatus(expected: unknown, location: DocumentLocation, repo
   }
 }
 
+/**
+ * The longest wait Node.js timers support, about 24.8 days. Node treats a
+ * longer timeout as 1 millisecond, which would make every request time out.
+ */
+const MAX_TIMEOUT_MS = 2_147_483_647;
+
 function checkTimeout(timeout: unknown, location: DocumentLocation, report: Reporter): void {
   if (timeout === undefined) {
     return;
   }
   if (typeof timeout !== 'number' || !Number.isInteger(timeout) || timeout <= 0) {
     report(location, `Expected a whole number of milliseconds greater than 0, such as 5000, but got ${describeValue(timeout)}.`);
+  } else if (timeout > MAX_TIMEOUT_MS) {
+    report(location, `Expected at most ${MAX_TIMEOUT_MS} milliseconds, about 24 days, which is the longest wait Node.js supports, but got ${timeout}.`);
   }
 }
 

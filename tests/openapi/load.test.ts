@@ -1,5 +1,6 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { execFileSync } from 'node:child_process';
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir, userInfo } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { InvalidOpenApiDocumentError, loadOpenApiDocument, OpenApiFileError } from '../../src/index.js';
@@ -147,6 +148,42 @@ describe('loadOpenApiDocument', () => {
 
       expect(error.message).toBe(`The file "${filePath}" is empty.`);
     });
+
+    it('reports a file it is not allowed to read', async (context) => {
+      // The administrator account on Linux and macOS can read any file, so the test can't work there.
+      if (process.getuid?.() === 0) {
+        context.skip();
+      }
+      const filePath = await writeTempFile('locked.yaml', MINIMAL_YAML);
+      const username = userInfo().username;
+      // Windows ignores chmod for reading, so take away the permission with icacls instead.
+      if (process.platform === 'win32') {
+        execFileSync('icacls', [filePath, '/deny', `${username}:(R)`]);
+      } else {
+        await chmod(filePath, 0o000);
+      }
+
+      try {
+        const error = await captureRejection(loadOpenApiDocument(filePath), OpenApiFileError);
+
+        expect(error.message).toBe(`Permission denied when reading ${filePath}`);
+      } finally {
+        if (process.platform === 'win32') {
+          execFileSync('icacls', [filePath, '/remove:d', username]);
+        } else {
+          await chmod(filePath, 0o644);
+        }
+      }
+    });
+
+    it('reports other problems with the reason Node.js gives', async () => {
+      // A path can't contain the character with code 0, so Node.js can't even try to open it.
+      const filePath = join(tempDir, 'bad\0name.yaml');
+
+      const error = await captureRejection(loadOpenApiDocument(filePath), OpenApiFileError);
+
+      expect(error.message).toMatch(/^Could not read .+bad.name\.yaml: The argument 'path' must be a string, Uint8Array, or URL without null bytes/);
+    });
   });
 
   describe('syntax errors', () => {
@@ -168,6 +205,15 @@ describe('loadOpenApiDocument', () => {
       expect(error.message).toMatch(new RegExp(`^Invalid JSON in ".+" at line 5, column 3: .+`));
     });
 
+    it('reports invalid JSON without a position when Node.js gives none', async () => {
+      const filePath = await writeTempFile('cut-off.json', '{"openapi": "3.1.0", "info": [');
+
+      const error = await captureRejection(loadOpenApiDocument(filePath), OpenApiFileError);
+
+      expect(error.message).toBe(`Invalid JSON in "${filePath}": Unexpected end of JSON input`);
+      expect(error.line).toBeUndefined();
+    });
+
     it('rejects YAML with duplicate keys', async () => {
       const filePath = await writeTempFile('duplicate-keys.yaml', `${MINIMAL_YAML}openapi: 3.0.3\n`);
 
@@ -175,6 +221,22 @@ describe('loadOpenApiDocument', () => {
 
       expect(error.line).toBe(5);
       expect(error.message).toContain('Map keys must be unique');
+    });
+
+    it('stops YAML aliases that would expand into billions of values', async () => {
+      // Each line repeats the line above it nine times, so the last line would hold 9^9 (387 million) values.
+      const names = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'];
+      const lines = names.map((name, index) => {
+        const item = index === 0 ? 'lol' : `*${names[index - 1]}`;
+        return `${name}: &${name} [${Array(9).fill(item).join(', ')}]`;
+      });
+      const filePath = await writeTempFile('alias-bomb.yaml', `${lines.join('\n')}\n`);
+
+      const error = await captureRejection(loadOpenApiDocument(filePath), OpenApiFileError);
+
+      expect(error.message).toBe(
+        `Could not read the YAML in "${filePath}": Excessive alias count indicates a resource exhaustion attack`,
+      );
     });
   });
 

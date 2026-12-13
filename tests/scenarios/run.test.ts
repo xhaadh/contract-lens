@@ -1,4 +1,5 @@
 import { Buffer } from 'node:buffer';
+import { createServer, type AddressInfo } from 'node:net';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   InvalidRunConfigError,
@@ -205,20 +206,88 @@ describe('runScenarios', () => {
       expect(result).not.toHaveProperty('validation');
     });
 
-    it('reports a server that cannot be reached', async () => {
+    it.each(['127.0.0.1', 'localhost'])('reports a server that cannot be reached at %s', async (host) => {
       const port = await unusedPort();
 
       const [result] = await runScenarios(doctors, {
-        baseUrl: `http://127.0.0.1:${port}`,
+        baseUrl: `http://${host}:${port}`,
         scenarios: [{ method: 'GET', path: '/doctors/1' }],
       });
 
       expect(result).toMatchObject({
         error: {
           kind: 'network',
-          message: `Could not connect to 127.0.0.1:${port}: the connection was refused. Is the server running?`,
+          message: `Could not connect to ${host}:${port}: the connection was refused. Is the server running?`,
         },
       });
+    });
+
+    it('reports a host name that does not exist', async () => {
+      // Names ending in ".invalid" are reserved, so they can never be found.
+      const [result] = await runScenarios(doctors, {
+        baseUrl: 'http://contractlens-test.invalid',
+        scenarios: [{ method: 'GET', path: '/doctors/1' }],
+      });
+
+      expect(result).toMatchObject({
+        error: { kind: 'network', message: 'Could not find the host "contractlens-test.invalid". Check the base URL.' },
+      });
+    });
+
+    it('reports a connection that closes before the response arrives', async () => {
+      server.respond = () => ({ status: 200, hangUp: true });
+
+      const [result] = await run([{ method: 'GET', path: '/doctors/1' }]);
+
+      expect(result).toMatchObject({
+        error: {
+          kind: 'network',
+          message: `The connection to ${new URL(server.baseUrl).host} closed before a response arrived.`,
+        },
+      });
+    });
+
+    it('suggests http:// when a server without HTTPS gets an https:// request', async () => {
+      const { host } = new URL(server.baseUrl);
+
+      const [result] = await runScenarios(doctors, {
+        baseUrl: `https://${host}/api`,
+        scenarios: [{ method: 'GET', path: '/doctors/1' }],
+      });
+
+      expect(result).toMatchObject({
+        error: {
+          kind: 'network',
+          message: `Could not make a secure connection to ${host}. If the server doesn't use HTTPS, start the base URL with "http://" instead.`,
+        },
+      });
+    });
+
+    it('explains other failures with the reason Node.js gives, such as a server that does not speak HTTP', async () => {
+      // A server that answers every request with text that isn't HTTP, like a database would.
+      const notHttp = createServer((socket) => {
+        socket.on('data', () => socket.end('this is not HTTP\r\n\r\n'));
+      });
+      await new Promise<void>((resolve) => notHttp.listen(0, '127.0.0.1', resolve));
+      const { port } = notHttp.address() as AddressInfo;
+
+      try {
+        const [result] = await runScenarios(doctors, {
+          baseUrl: `http://127.0.0.1:${port}`,
+          scenarios: [{ method: 'GET', path: '/doctors/1' }],
+        });
+
+        expect(result).toMatchObject({
+          error: {
+            kind: 'network',
+            message: expect.stringMatching(
+              new RegExp(`^The request to 127\\.0\\.0\\.1:${port} failed: Response does not match the HTTP/1\\.1 protocol`),
+            ) as unknown,
+          },
+        });
+      } finally {
+        await new Promise((resolve) => notHttp.close(resolve));
+      }
     });
   });
 

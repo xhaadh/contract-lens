@@ -44,7 +44,8 @@ function describeFailure(error: unknown, url: URL, timeoutMs: number): RequestFa
   if (error instanceof Error && error.name === 'TimeoutError') {
     return { kind: 'timeout', message: `No response from ${url.host} within ${timeoutMs} ms.` };
   }
-  switch (errorCode(error)) {
+  const code = errorCode(error);
+  switch (code) {
     case 'ECONNREFUSED':
       return network(`Could not connect to ${url.host}: the connection was refused. Is the server running?`);
     case 'ENOTFOUND':
@@ -54,6 +55,12 @@ function describeFailure(error: unknown, url: URL, timeoutMs: number): RequestFa
     case 'UND_ERR_SOCKET':
       return network(`The connection to ${url.host} closed before a response arrived.`);
     default:
+      // OpenSSL's own message is hard to read. This error usually means the server doesn't speak HTTPS.
+      if (code?.startsWith('ERR_SSL_') === true) {
+        return network(
+          `Could not make a secure connection to ${url.host}. If the server doesn't use HTTPS, start the base URL with "http://" instead.`,
+        );
+      }
       return network(`The request to ${url.host} failed: ${deepestMessage(error)}`);
   }
 }
@@ -65,6 +72,8 @@ function network(message: string): RequestFailure {
 /**
  * Finds a system error code such as "ECONNREFUSED". Node's fetch wraps the
  * real problem in a general "fetch failed" error, so this looks at its causes.
+ * (When connecting to "localhost" tries several addresses, Node combines their
+ * errors into one AggregateError, which has the code of the first.)
  */
 function errorCode(error: unknown): string | undefined {
   let current: unknown = error;
@@ -72,12 +81,7 @@ function errorCode(error: unknown): string | undefined {
     if ('code' in current && typeof current.code === 'string') {
       return current.code;
     }
-    // Connecting to "localhost" can try several addresses, giving an AggregateError with one error for each.
-    if (current instanceof AggregateError && current.errors[0] instanceof Error) {
-      current = current.errors[0];
-    } else {
-      current = current.cause;
-    }
+    current = current.cause;
   }
   return undefined;
 }

@@ -4,6 +4,9 @@ node_modules/
 # Compiled output. Recreate with `npm run build`.
 dist/
 
+# Test coverage reports. Recreate with `npm run test:coverage`.
+coverage/
+
 # Package archives created by `npm pack`.
 *.tgz
 

@@ -17,6 +17,8 @@ export interface TestResponse {
   readonly body?: unknown;
   /** Waits this long before answering, for testing timeouts. */
   readonly delayMs?: number;
+  /** Hangs up without answering, for testing a connection that drops. */
+  readonly hangUp?: boolean;
 }
 
 /** A real HTTP server for tests, on a free port of this computer. */
@@ -57,6 +59,10 @@ export async function startTestServer(): Promise<TestServer> {
       const send = (): void => {
         inFlight--;
         if (response.destroyed) {
+          return;
+        }
+        if (answer.hangUp === true) {
+          request.socket.destroy();
           return;
         }
         const isText = typeof answer.body === 'string';
