@@ -4,6 +4,8 @@ All notable changes to ContractLens are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-13
+
 ### Fixed
 
 - A username or password in the base URL, such as `http://ada:secret@localhost:3000/api`, is now rejected before any request is sent. Before, the request failed, and the password appeared in the printed report and in the saved report files. Give the username and password with `auth` instead. Messages about an invalid base URL no longer repeat it when it contains an `@`.
@@ -23,5 +25,6 @@ The first public release.
 - **Safety:** ContractLens only sends the requests you configure, checks the whole configuration before sending anything, and only sends `POST`, `PUT`, `PATCH` and `DELETE` requests when `allowUnsafeMethods` is `true`.
 - **Examples:** a runnable example API with its contract and configuration, scripts that use the library, a contract in OpenAPI 3.0, and CI/CD templates for GitHub Actions and GitLab.
 
-[Unreleased]: https://github.com/xhaadh/contract-lens/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/xhaadh/contract-lens/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/xhaadh/contract-lens/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/xhaadh/contract-lens/releases/tag/v0.1.0

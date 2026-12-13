@@ -1,6 +1,6 @@
 {
   "name": "@xhaadh/contractlens",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Check that real API responses match your OpenAPI contract, from the terminal, your own code or a CI/CD pipeline.",
   "keywords": [
     "openapi",
