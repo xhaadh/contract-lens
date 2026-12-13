@@ -7,6 +7,9 @@ export const EXIT_CODES = Object.freeze({
   passed: 0,
   /** A response broke the contract, or a request got no response. */
   failed: 1,
-  /** ContractLens couldn't run the checks: invalid arguments, configuration or OpenAPI document. */
+  /**
+   * ContractLens couldn't run the checks: invalid arguments, configuration or
+   * OpenAPI document. Also used when a report file couldn't be saved.
+   */
   couldNotRun: 2,
 });

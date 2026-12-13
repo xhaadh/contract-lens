@@ -1,0 +1,4 @@
+# Check out text files with LF line endings on every operating system. Git on
+# Windows would otherwise convert them to CRLF, so the tests, the examples and
+# the CI runners would read different bytes on Windows than everywhere else.
+* text=auto eol=lf

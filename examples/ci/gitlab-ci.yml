@@ -1,0 +1,28 @@
+# Checks your API against its OpenAPI contract in every pipeline. The job fails
+# when a response breaks the contract, and GitLab shows each scenario as a test
+# in the pipeline and in merge requests.
+#
+# Copy this job into .gitlab-ci.yml in your project, and change the lines that
+# start your API. ContractLens reads contractlens.config.yaml in the root of
+# your project.
+contract-check:
+  stage: test
+  image: node:24
+  script:
+    # Installs your project's dependencies, including ContractLens.
+    - npm ci
+    # Starts your API in the background, and waits until it accepts requests.
+    # Change the command and the address to your API's.
+    - npm start > api.log 2>&1 &
+    - curl --silent --retry 30 --retry-delay 1 --retry-connrefused --output /dev/null http://localhost:3000
+    # ${API_TOKEN} in contractlens.config.yaml comes from a masked CI/CD variable,
+    # which you add under Settings > CI/CD > Variables.
+    - npx contractlens check --junit-report reports/contractlens.xml --json-report reports/contractlens.json
+  artifacts:
+    # Keep the reports and the API's log, also when the check failed.
+    when: always
+    paths:
+      - reports/
+      - api.log
+    reports:
+      junit: reports/contractlens.xml

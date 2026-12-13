@@ -83,7 +83,7 @@ describe('loadOpenApiDocument', () => {
 
     it('ignores a byte order mark at the start of the file', async () => {
       const json = JSON.stringify({ openapi: '3.1.0', info: { title: 'Minimal API', version: '1.0.0' } });
-      const filePath = await writeTempFile('with-bom.json', `﻿${json}`);
+      const filePath = await writeTempFile('with-bom.json', `\uFEFF${json}`);
 
       const document = await loadOpenApiDocument(filePath);
 
@@ -203,6 +203,19 @@ describe('loadOpenApiDocument', () => {
       expect(error.line).toBe(5);
       expect(error.column).toBe(3);
       expect(error.message).toMatch(new RegExp(`^Invalid JSON in ".+" at line 5, column 3: .+`));
+    });
+
+    it('reports syntax errors in files with Windows line endings without stray carriage returns', async () => {
+      const yamlFile = await writeTempFile('windows.yaml', ['openapi: 3.1.0', 'info:', '  title: Windows', ' version: 1.0.0', ''].join('\r\n'));
+      const jsonFile = await writeTempFile('windows.json', ['{', '  "openapi": "3.1.0",', '  "info": {', '    "title": "Windows",,', '  }', '}'].join('\r\n'));
+
+      const yamlError = await captureRejection(loadOpenApiDocument(yamlFile), OpenApiFileError);
+      const jsonError = await captureRejection(loadOpenApiDocument(jsonFile), OpenApiFileError);
+
+      expect([yamlError.line, yamlError.column]).toEqual([4, 1]);
+      expect(yamlError.message).not.toContain('\r');
+      expect([jsonError.line, jsonError.column]).toEqual([4, 24]);
+      expect(jsonError.message).not.toContain('\r');
     });
 
     it('reports invalid JSON without a position when Node.js gives none', async () => {

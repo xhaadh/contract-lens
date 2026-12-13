@@ -1,0 +1,54 @@
+# Checks your API against its OpenAPI contract on every push to main and on
+# every pull request. The job fails when a response breaks the contract.
+#
+# Copy this file to .github/workflows/contract-check.yml in your project, and
+# change the step that starts your API. ContractLens reads
+# contractlens.config.yaml in the root of your project.
+name: API contract
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  contract-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+
+      # Installs your project's dependencies, including ContractLens.
+      - run: npm ci
+
+      # Starts your API in the background, and waits until it accepts requests.
+      # Change the command and the address to your API's.
+      - name: Start the API
+        run: |
+          npm start > api.log 2>&1 &
+          curl --silent --retry 30 --retry-delay 1 --retry-connrefused --output /dev/null http://localhost:3000
+
+      - name: Check the API against its contract
+        run: npx contractlens check --junit-report reports/contractlens.xml --json-report reports/contractlens.json
+        env:
+          # Fills in ${API_TOKEN} in contractlens.config.yaml. Add the secret under
+          # Settings > Secrets and variables > Actions. Remove this if you don't need it.
+          API_TOKEN: ${{ secrets.API_TOKEN }}
+
+      # Keeps the reports and the API's log, also when the check failed. They're on
+      # the run's page, under "Artifacts".
+      - name: Save the reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: contractlens-reports
+          path: |
+            reports/
+            api.log

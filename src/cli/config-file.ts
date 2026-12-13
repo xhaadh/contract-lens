@@ -20,12 +20,18 @@ export interface CheckOptions {
   readonly baseUrl?: string;
   /** Print the report as JSON instead of text. */
   readonly json?: boolean;
+  /** Also save the report as JSON to this file. */
+  readonly jsonReport?: string;
+  /** Also save the report as JUnit XML to this file. */
+  readonly junitReport?: string;
 }
 
 /** The configuration the check command works with. */
 export interface CliConfig {
   /** The configuration file, as messages show it. */
   readonly file: string;
+  /** The full path of the configuration file. */
+  readonly filePath: string;
   /** The full path of the OpenAPI document. */
   readonly specPath: string;
   /** The settings for runScenarios, which checks them all before sending anything. */
@@ -61,6 +67,7 @@ export async function loadCliConfig(options: CheckOptions, io: CliIo): Promise<C
 
   return {
     file,
+    filePath,
     specPath,
     run: { ...run, ...(options.baseUrl === undefined ? {} : { baseUrl: options.baseUrl }) } as unknown as RunConfig,
   };

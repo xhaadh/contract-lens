@@ -13,7 +13,8 @@ const EXIT_CODE_HELP = `
 Exit codes:
   0  Every check passed. Warnings are allowed.
   1  A response broke the contract, or a request got no response.
-  2  ContractLens couldn't run: invalid arguments, configuration or OpenAPI document.`;
+  2  ContractLens couldn't run: invalid arguments, configuration or OpenAPI document,
+     or a report file that couldn't be saved.`;
 
 /**
  * Runs the contractlens command with arguments such as ["check", "--json"],
@@ -40,6 +41,8 @@ export async function runCli(args: readonly string[], io: CliIo): Promise<number
     .option('-s, --spec <file>', 'The OpenAPI document, instead of "spec" in the configuration.')
     .option('-b, --base-url <url>', 'The address of the API, instead of "baseUrl" in the configuration.')
     .option('--json', 'Print the report as JSON, for other tools to read.')
+    .option('--json-report <file>', 'Also save the report as JSON to this file.')
+    .option('--junit-report <file>', 'Also save the report as JUnit XML to this file, which CI/CD tools such as GitLab show as test results.')
     .addHelpText('after', EXIT_CODE_HELP)
     .action(async (options: CheckOptions) => {
       // Loaded only when needed: the check needs the YAML and AJV libraries, which take

@@ -40,6 +40,16 @@ export function formatReport(report: Report): string {
   return lines.join('\n');
 }
 
+/** Writes the part of the report about one check, as formatReport shows it. */
+export function formatCheck(check: CheckReport): string {
+  return checkLines(check).join('\n');
+}
+
+/** Writes one problem with the OpenAPI document, as formatReport shows it. */
+export function formatSpecificationProblem(problem: SpecificationProblem): string {
+  return specificationLines(problem).join('\n');
+}
+
 function checkLines(check: CheckReport): string[] {
   const lines = [
     ...(check.name === undefined ? [] : [labelled('Scenario', check.name)]),

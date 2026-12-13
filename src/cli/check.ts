@@ -14,18 +14,17 @@ import { runScenarios } from '../scenarios/run.js';
 import { loadCliConfig, type CheckOptions, type CliConfig } from './config-file.js';
 import { EXIT_CODES } from './exit-codes.js';
 import { displayPath, type CliIo } from './io.js';
+import { chooseReportFiles, formatJson, saveReportFiles, type ReportFile } from './report-files.js';
 
 /** Runs the check command and returns its exit code. */
 export async function runCheck(options: CheckOptions, io: CliIo): Promise<number> {
-  const print = (report: Report): void => {
-    const shown = withShortPaths(report, io.cwd);
-    io.stdout(`${options.json === true ? JSON.stringify(shown, null, 2) : formatReport(shown)}\n`);
-  };
-
-  // 1. The configuration file. Problems with it go to standard error, because there's no report yet.
+  // 1. The configuration file, and the files to save the report to. Problems with
+  //    them go to standard error, because there's no report yet.
   let config: CliConfig;
+  let reportFiles: ReportFile[];
   try {
     config = await loadCliConfig(options, io);
+    reportFiles = chooseReportFiles(options, config, io.cwd);
   } catch (error) {
     if (error instanceof ContractLensError) {
       io.stderr(`${error.message}\n`);
@@ -34,35 +33,43 @@ export async function runCheck(options: CheckOptions, io: CliIo): Promise<number
     throw error;
   }
 
+  /** Prints the report, saves it to the report files, and returns the exit code. */
+  const finish = async (report: Report, exitCode: number): Promise<number> => {
+    const shown = withShortPaths(report, io.cwd);
+    io.stdout(`${options.json === true ? formatJson(shown) : formatReport(shown)}\n`);
+    const problems = await saveReportFiles(shown, reportFiles);
+    for (const problem of problems) {
+      io.stderr(`${problem}\n`);
+    }
+    return problems.length > 0 ? EXIT_CODES.couldNotRun : exitCode;
+  };
+
   // 2. The contract. Problems with it are reported like any other result.
   let document: OpenApiDocument;
   try {
     document = await loadOpenApiDocument(config.specPath);
   } catch (error) {
     if (error instanceof OpenApiFileError || error instanceof InvalidOpenApiDocumentError) {
-      print(createReport({ specificationErrors: [error] }));
-      return EXIT_CODES.couldNotRun;
+      return finish(createReport({ specificationErrors: [error] }), EXIT_CODES.couldNotRun);
     }
     throw error;
   }
 
   // 3. The scenarios.
+  let report: Report;
   try {
-    const scenarios = await runScenarios(document, config.run);
-    const report = createReport({ document, scenarios });
-    print(report);
-    return report.passed ? EXIT_CODES.passed : EXIT_CODES.failed;
+    report = createReport({ document, scenarios: await runScenarios(document, config.run) });
   } catch (error) {
     if (error instanceof InvalidRunConfigError) {
       io.stderr(`${config.file}: ${error.message}\n`);
       return EXIT_CODES.couldNotRun;
     }
     if (error instanceof InvalidOpenApiDocumentError) {
-      print(createReport({ document, specificationErrors: [error] }));
-      return EXIT_CODES.couldNotRun;
+      return finish(createReport({ document, specificationErrors: [error] }), EXIT_CODES.couldNotRun);
     }
     throw error;
   }
+  return finish(report, report.passed ? EXIT_CODES.passed : EXIT_CODES.failed);
 }
 
 /** Shows the report's file paths relative to the current folder, which is easier to read. */

@@ -1,6 +1,6 @@
 # ContractLens
 
-> **Status: early development.** ContractLens can test a running API against an OpenAPI contract, from the terminal or from your own code. It is not published to npm yet.
+> **Status: early development.** ContractLens can test a running API against an OpenAPI contract, from the terminal, from your own code, or in a CI/CD pipeline. It is not published to npm yet.
 
 ContractLens is a Node.js tool that checks whether real API responses match the API contract your team agreed on. The contract is written as an [OpenAPI](https://www.openapis.org/) document.
 
@@ -82,14 +82,16 @@ npx contractlens check
 
 ContractLens sends each scenario's request, checks every response against the contract, and prints a report like the one in the next section. A JSON file named `contractlens.config.json` works too.
 
-| Option                 | What it does |
-| ---------------------- | ------------ |
-| `-c, --config <file>`  | Use this configuration file. By default, ContractLens looks for `contractlens.config.yaml`, `.yml` or `.json` in the current folder. |
-| `-s, --spec <file>`    | Use this OpenAPI document instead of `spec` in the configuration. |
-| `-b, --base-url <url>` | Send requests to this address instead of `baseUrl`, for example to check a staging server. |
-| `--json`               | Print the report as JSON, for other tools to read. |
-| `-h, --help`           | Show help. |
-| `-v, --version`        | Show the version number. |
+| Option                  | What it does |
+| ----------------------- | ------------ |
+| `-c, --config <file>`   | Use this configuration file. By default, ContractLens looks for `contractlens.config.yaml`, `.yml` or `.json` in the current folder. |
+| `-s, --spec <file>`     | Use this OpenAPI document instead of `spec` in the configuration. |
+| `-b, --base-url <url>`  | Send requests to this address instead of `baseUrl`, for example to check a staging server. |
+| `--json`                | Print the report as JSON, for other tools to read. |
+| `--json-report <file>`  | Also save the report as JSON to this file. |
+| `--junit-report <file>` | Also save the report as JUnit XML to this file, for CI/CD tools. See [Running ContractLens in CI/CD](#running-contractlens-in-cicd). |
+| `-h, --help`            | Show help. |
+| `-v, --version`         | Show the version number. |
 
 The exit code tells scripts and CI/CD pipelines what happened:
 
@@ -97,14 +99,109 @@ The exit code tells scripts and CI/CD pipelines what happened:
 | --------- | ------- |
 | 0         | Every check passed. Warnings are allowed. |
 | 1         | A response broke the contract, or a request got no response. |
-| 2         | ContractLens couldn't run: invalid arguments, an invalid configuration, or problems in the OpenAPI document. |
+| 2         | ContractLens couldn't run: invalid arguments, an invalid configuration, problems in the OpenAPI document, or a report file that couldn't be saved. |
 
 Good to know:
 
-- The configuration file takes `spec`, plus every run setting described in the next section, such as `timeout`, `headers` and `allowUnsafeMethods`.
+- The configuration file takes `spec`, plus every run setting described in [Testing a running API from your code](#testing-a-running-api-from-your-code), such as `timeout`, `headers` and `allowUnsafeMethods`.
 - `spec` is relative to the configuration file. Paths on the command line are relative to the current folder.
 - `${NAME}` is replaced with the environment variable `NAME` anywhere in the configuration. If one isn't set, ContractLens stops before sending anything and says which one is missing.
-- Windows PowerShell 5.1 adds an invisible "byte order mark" when `>` saves the JSON report to a file, and some JSON tools reject it. PowerShell 7 and Git Bash save the file without one.
+- To save the JSON report to a file, use `--json-report <file>` rather than `>`. Windows PowerShell 5.1 adds an invisible "byte order mark" when `>` saves a file, and some JSON tools reject it. ContractLens saves files without one.
+
+### Running ContractLens in CI/CD
+
+A CI/CD pipeline, such as GitHub Actions or GitLab CI/CD, runs ContractLens just like your terminal does, and reads its exit code: 0 lets the pipeline continue, and 1 or 2 stops it. So a backend change that breaks the contract fails the pipeline before it reaches the frontend.
+
+Two options save the report to files, for the pipeline to keep:
+
+- `--junit-report <file>` saves it as JUnit XML, the test result format that GitLab, Jenkins, Azure DevOps and many other tools read. Each scenario becomes a test. It passes, fails when the response breaks the contract, or has an error when no response arrived. GitLab shows these tests on the pipeline's page and in merge requests.
+- `--json-report <file>` saves the same JSON that `--json` prints, for your own scripts.
+
+The text report still goes to the job's log. ContractLens creates the report's folder if needed, and saves the files whenever there's a report, including when checks fail. It won't save a report over the configuration file or the OpenAPI document.
+
+#### GitHub Actions
+
+Copy [examples/ci/github-actions.yml](examples/ci/github-actions.yml) to `.github/workflows/` in your project, and change the step that starts your API. Its main steps:
+
+```yaml
+- run: npm ci
+
+# Start your API in the background, and wait until it accepts requests.
+- name: Start the API
+  run: |
+    npm start > api.log 2>&1 &
+    curl --silent --retry 30 --retry-delay 1 --retry-connrefused --output /dev/null http://localhost:3000
+
+- name: Check the API against its contract
+  run: npx contractlens check --junit-report reports/contractlens.xml --json-report reports/contractlens.json
+  env:
+    API_TOKEN: ${{ secrets.API_TOKEN }}
+
+# Keep the reports, also when the check failed.
+- name: Save the reports
+  if: ${{ !cancelled() }}
+  uses: actions/upload-artifact@v7
+  with:
+    name: contractlens-reports
+    path: reports/
+```
+
+#### GitLab CI/CD
+
+Copy the job in [examples/ci/gitlab-ci.yml](examples/ci/gitlab-ci.yml) into your `.gitlab-ci.yml`, and change the lines that start your API:
+
+```yaml
+contract-check:
+  image: node:24
+  script:
+    - npm ci
+    - npm start > api.log 2>&1 &
+    - curl --silent --retry 30 --retry-delay 1 --retry-connrefused --output /dev/null http://localhost:3000
+    - npx contractlens check --junit-report reports/contractlens.xml --json-report reports/contractlens.json
+  artifacts:
+    when: always
+    paths:
+      - reports/
+    reports:
+      junit: reports/contractlens.xml
+```
+
+If your API is built as a Docker image, GitLab can run it as a service next to the job instead. Give ContractLens the service's address with `--base-url`:
+
+```yaml
+contract-check:
+  image: node:24
+  services:
+    - name: registry.example.com/your-team/doctors-api:latest
+      alias: api
+  script:
+    - npm ci
+    - npx contractlens check --base-url http://api:3000/api --junit-report reports/contractlens.xml
+  artifacts:
+    when: always
+    reports:
+      junit: reports/contractlens.xml
+```
+
+#### Choosing what fails the pipeline
+
+Only errors fail it. Warnings appear in the report but let the pipeline continue. Use `severities` in the configuration file to decide which mismatches are critical for your team:
+
+```yaml
+severities:
+  unexpected-property: error # Fail on properties that the contract doesn't define.
+  invalid-format: 'off' # Don't check formats such as date-time.
+```
+
+**Good to know:**
+
+- Install ContractLens as a development dependency of your project, with `npm install --save-dev contractlens`. Then `npm ci` installs it in the pipeline, and `npx contractlens` runs the version in your lockfile.
+- Keep secrets out of the configuration file. Write `token: ${API_TOKEN}`, and store `API_TOKEN` as a GitHub Actions secret or as a masked GitLab CI/CD variable. If it isn't set, ContractLens stops with exit code 2 before sending anything.
+- To check a deployed environment instead of an API started in the job, give its address: `npx contractlens check --base-url https://staging.example.com/api`.
+- To introduce ContractLens without blocking anyone at first, let the job fail without failing the pipeline: `continue-on-error: true` on the GitHub Actions step, or `allow_failure: true` on the GitLab job. In GitLab, `allow_failure: { exit_codes: [1] }` allows contract mismatches, but still stops the pipeline when ContractLens can't run.
+- Add the command to `package.json`, such as `"contract:check": "contractlens check"`, to run the same check on your computer with `npm run contract:check`.
+
+[examples/ci/](examples/ci/) also has a small example API that this repository's own pipeline checks on every push.
 
 ### Testing a running API from your code
 
@@ -294,7 +391,7 @@ By category:
 RESULT: VALIDATION FAILED
 ```
 
-A report can cover many responses: pass all their results to `createReport`. The report is plain data, so you can also save it as JSON instead of printing it.
+A report can cover many responses: pass all their results to `createReport`. The report is plain data, so you can also save it as JSON instead of printing it. `formatJUnitReport(report)` writes it as JUnit XML, the format CI/CD tools read, with each check as a test.
 
 If you have the body as text, pass it as `bodyText` instead of `body`. ContractLens parses it as JSON when the content type is JSON, and reports a body that isn't valid JSON. To check the status code as well, pass the status you expect, for example `validateResponse(api, response, { expectedStatus: 200 })`.
 
@@ -421,7 +518,6 @@ How matching works:
 
 None of these features exist yet.
 
-- Ready-made setups for running ContractLens in GitHub Actions and GitLab CI/CD.
 - Publishing the package to npm.
 
 ## Development status
@@ -436,7 +532,7 @@ None of these features exist yet.
 | 6     | Active HTTP testing                | Done        |
 | 7     | CLI development                    | Done        |
 | 8     | Testing and reliability            | Done        |
-| 9     | CI/CD integration                  | Not started |
+| 9     | CI/CD integration                  | Done        |
 | 10    | Documentation and npm publishing   | Not started |
 
 ## Local development
@@ -462,3 +558,12 @@ node dist/cli.js check   # run the command-line tool after building
 | `npm run test:package`  | Builds and packs the package, installs it into a new project, and runs the real `contractlens` command there, the way users will. It takes about 20 seconds and needs network access to install dependencies. |
 
 The tests are in `tests/`, in folders that match the ones in `src/`. `tests/integration/` checks realistic contracts from start to finish, and `tests/fixtures/openapi/` holds the OpenAPI documents the tests use.
+
+### Continuous integration
+
+GitHub Actions runs [`.github/workflows/ci.yml`](.github/workflows/ci.yml) on every push to `main` and on every pull request:
+
+- **Test:** type-checks, builds, and runs `npm run test:coverage` and `npm run test:package`. It runs on Linux with Node.js 22.12.0, the oldest version ContractLens supports, and with the latest Node.js 22, 24 and 26. It also runs on Windows and macOS with Node.js 26.
+- **Check the example API:** starts the example API in [`examples/ci/`](examples/ci/) and checks it with ContractLens, as a user's pipeline would. It also checks a copy of the API that breaks the contract, and fails unless ContractLens exits with code 1. The reports are saved with the run, under "Artifacts".
+
+`.gitattributes` makes Git use LF line endings in every checkout, so Windows runs the tests on the same files as Linux and macOS.

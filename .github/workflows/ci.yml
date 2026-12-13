@@ -1,0 +1,103 @@
+# Tests ContractLens on every push to main and on every pull request, and
+# shows ContractLens checking a running API in a pipeline.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # Adds a "Run workflow" button on the Actions tab.
+  workflow_dispatch:
+
+# The jobs only read the repository.
+permissions:
+  contents: read
+
+# A newer push to the same branch or pull request cancels the run that's still going.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test (Node.js ${{ matrix.node }}, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      # Let every combination finish, so one run shows all the failures.
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        # 22.12.0 is the oldest version ContractLens supports, as "engines" in package.json says.
+        node: ['22.12.0', '22', '24', '26']
+        include:
+          - os: windows-latest
+            node: '26'
+          - os: macos-latest
+            node: '26'
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      # Fails when coverage drops below the thresholds in vitest.config.ts.
+      - run: npm run test:coverage
+      # Packs ContractLens and installs it into a new project, as users will.
+      - run: npm run test:package
+
+  example:
+    name: Check the example API
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+
+      - run: npm ci
+      - run: npm run build
+
+      # The APIs keep running in the background while the next steps check them.
+      # curl waits until each one answers.
+      - name: Start the example API, and a copy that breaks its contract
+        run: |
+          node examples/ci/doctors-api.mjs --port 3000 > api.log 2>&1 &
+          node examples/ci/doctors-api.mjs --port 3001 --break-contract > broken-api.log 2>&1 &
+          curl --silent --fail --retry 10 --retry-delay 1 --retry-connrefused --output /dev/null http://localhost:3000/api/doctors
+          curl --silent --fail --retry 10 --retry-delay 1 --retry-connrefused --output /dev/null http://localhost:3001/api/doctors
+
+      - name: Check the API against its contract
+        run: >-
+          node dist/cli.js check --config examples/ci/contractlens.config.yaml
+          --json-report reports/contractlens.json --junit-report reports/contractlens.xml
+
+      # ContractLens must fail a pipeline when the API breaks its contract. This step
+      # passes only when checking the broken copy ends with exit code 1.
+      - name: Check that the broken copy fails the check
+        run: |
+          status=0
+          node dist/cli.js check --config examples/ci/contractlens.config.yaml \
+            --base-url http://localhost:3001/api --junit-report reports/broken-api.xml || status=$?
+          if [ "$status" -ne 1 ]; then
+            echo "Expected exit code 1 for the API that breaks its contract, but got $status."
+            exit 1
+          fi
+
+      # Keeps the reports and the APIs' logs, also when a step failed. They're on
+      # the run's page, under "Artifacts".
+      - name: Save the reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: contractlens-reports
+          path: |
+            reports/
+            api.log
+            broken-api.log

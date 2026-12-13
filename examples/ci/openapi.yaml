@@ -1,0 +1,60 @@
+# The contract of the example API in doctors-api.mjs.
+openapi: 3.1.0
+info:
+  title: Doctor Directory API
+  version: 1.0.0
+paths:
+  /doctors:
+    get:
+      operationId: listDoctors
+      responses:
+        '200':
+          description: Every doctor.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Doctor'
+  /doctors/{doctorId}:
+    get:
+      operationId: getDoctor
+      parameters:
+        - name: doctorId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: The doctor with this ID.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Doctor'
+        '404':
+          description: No doctor has this ID.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  schemas:
+    Doctor:
+      type: object
+      required: [id, name, specialization, consultationFee]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        specialization:
+          type: string
+        consultationFee:
+          type: number
+    Error:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string

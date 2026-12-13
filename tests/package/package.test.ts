@@ -171,6 +171,18 @@ describe('the contractlens command', () => {
     expect(exitCode).toBe(2);
     expect(stderr).toContain('Configuration file not found:');
   });
+
+  it('saves JSON and JUnit XML reports for CI/CD tools', async () => {
+    await writeConfig();
+
+    const { exitCode } = await contractlens('check --json-report reports/contractlens.json --junit-report reports/contractlens.xml');
+
+    expect(exitCode).toBe(0);
+    expect(JSON.parse(await readFile(join(project, 'reports', 'contractlens.json'), 'utf8'))).toMatchObject({ passed: true });
+    expect(await readFile(join(project, 'reports', 'contractlens.xml'), 'utf8')).toContain(
+      '<testcase name="Get a doctor" classname="GET /doctors/42"',
+    );
+  });
 });
 
 describe('the library', () => {

@@ -59,9 +59,12 @@ async function readText(filePath: string, label: string, createError: FileErrorF
   }
   // Some Windows editors start files with an invisible "byte order mark" character.
   // JSON.parse rejects it, so remove it first.
-  if (text.startsWith('﻿')) {
+  if (text.startsWith('\uFEFF')) {
     text = text.slice(1);
   }
+  // Windows ends lines with "\r\n". JSON and YAML read both endings the same way, but the
+  // YAML library quotes lines in its error messages, which would then end with a stray "\r".
+  text = text.replace(/\r\n?/g, '\n');
   if (text.trim() === '') {
     throw createError(`The file "${filePath}" is empty.`, { filePath });
   }

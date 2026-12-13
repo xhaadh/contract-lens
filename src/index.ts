@@ -55,6 +55,7 @@ export type {
 // Reports.
 export { createReport } from './report/create-report.js';
 export { formatReport } from './report/format-report.js';
+export { formatJUnitReport } from './report/format-junit.js';
 export { MISMATCH_CATEGORIES } from './report/categories.js';
 export type {
   CheckReport,

@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs';
-import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { existsSync, readFileSync } from 'node:fs';
+import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -90,6 +90,8 @@ describe('contractlens', () => {
     expect(exitCode).toBe(0);
     expect(stdout).toContain('-c, --config <file>');
     expect(stdout).toContain('--json');
+    expect(stdout).toContain('--json-report <file>');
+    expect(stdout).toContain('--junit-report <file>');
     expect(stdout).toContain('Exit codes:');
   });
 
@@ -340,6 +342,148 @@ describe('contractlens check', () => {
     expect(exitCode).toBe(2);
     expect(stderr).toMatch(
       /^ContractLens stopped because of an unexpected error\. This is a bug in ContractLens\.\nError: The terminal is gone\.\n {4}at /,
+    );
+  });
+});
+
+describe('contractlens check --json-report and --junit-report', () => {
+  /** Reads a file from the test folder. */
+  const read = (name: string): Promise<string> => readFile(join(folder, name), 'utf8');
+
+  it('saves the report as JSON and as JUnit XML, creating folders as needed', async () => {
+    server.respond = () => ({ status: 200, body: { ...DOCTOR, id: '42' } });
+    await write('contractlens.config.yaml', yamlConfig());
+
+    const { exitCode, stdout, stderr } = await contractlens([
+      'check',
+      '--json',
+      '--json-report',
+      'reports/contractlens.json',
+      '--junit-report',
+      join('reports', 'junit', 'contractlens.xml'),
+    ]);
+
+    expect(exitCode).toBe(1);
+    expect(stderr).toBe('');
+    // The same JSON that --json prints, without the byte order mark some Windows tools add.
+    expect(await read('reports/contractlens.json')).toBe(stdout);
+    const junit = await read('reports/junit/contractlens.xml');
+    expect(junit.startsWith('<?xml version="1.0" encoding="UTF-8"?>\n<testsuites name="ContractLens" tests="1" failures="1" errors="0"')).toBe(true);
+    expect(junit).toContain('<testcase name="Get a doctor" classname="GET /doctors/42" time="');
+    expect(junit).toContain('<failure message="id: Expected integer, but received string &quot;42&quot;." type="contract-mismatch">');
+    expect(junit.endsWith('</testsuites>\n')).toBe(true);
+  });
+
+  it('saves the reports when the OpenAPI document has problems', async () => {
+    await write('openapi.yaml', 'openapi: 3.0.3\ninfo:\n  title: Broken API\npaths: {}\n');
+    await write('contractlens.config.yaml', yamlConfig());
+
+    const { exitCode } = await contractlens(['check', '--json-report', 'report.json', '--junit-report', 'report.xml']);
+
+    expect(exitCode).toBe(2);
+    expect(JSON.parse(await read('report.json'))).toMatchObject({ passed: false, summary: { specificationErrors: 1 } });
+    expect(await read('report.xml')).toContain('<testcase name="info.version" classname="openapi.yaml">');
+  });
+
+  it.each([
+    ['an environment variable is not set', () => yamlConfig('auth:', '  type: bearer', '  token: ${API_TOKEN}')],
+    ['a scenario has problems', () => yamlConfig().replace('method: GET', 'method: DELETE')],
+  ])('saves no report when %s, because there is no report', async (_, config) => {
+    await write('contractlens.config.yaml', config());
+
+    const { exitCode } = await contractlens(['check', '--json-report', 'report.json', '--junit-report', 'report.xml']);
+
+    expect(exitCode).toBe(2);
+    expect(existsSync(join(folder, 'report.json'))).toBe(false);
+    expect(existsSync(join(folder, 'report.xml'))).toBe(false);
+  });
+
+  it('exits with 2 when a report cannot be saved, after printing the report and saving the other one', async () => {
+    await write('contractlens.config.yaml', yamlConfig());
+    await mkdir(join(folder, 'reports'));
+
+    const { exitCode, stdout, stderr } = await contractlens(['check', '--json-report', 'report.json', '--junit-report', 'reports']);
+
+    expect(exitCode).toBe(2);
+    expect(stdout.trimEnd().endsWith('RESULT: VALIDATION PASSED')).toBe(true);
+    expect(stderr).toBe('Could not save the JUnit report to reports: it is a folder.\n');
+    expect(JSON.parse(await read('report.json'))).toMatchObject({ passed: true });
+  });
+
+  it('explains when part of the path is a file', async () => {
+    await write('contractlens.config.yaml', yamlConfig());
+    await write('notes.txt', 'Not a folder.');
+
+    const { exitCode, stderr } = await contractlens(['check', '--json-report', join('notes.txt', 'report.json')]);
+
+    expect(exitCode).toBe(2);
+    expect(stderr).toBe(`Could not save the JSON report to ${join('notes.txt', 'report.json')}: part of the path is a file, not a folder.\n`);
+  });
+
+  it('explains when it is not allowed to write the file', async (context) => {
+    // The administrator account on Linux and macOS can write any file, so the test can't work there.
+    if (process.getuid?.() === 0) {
+      context.skip();
+    }
+    await write('contractlens.config.yaml', yamlConfig());
+    await write('locked.xml', 'An old report.');
+    // On Windows, this makes the file read-only.
+    await chmod(join(folder, 'locked.xml'), 0o444);
+
+    try {
+      const { exitCode, stderr } = await contractlens(['check', '--junit-report', 'locked.xml']);
+
+      expect(exitCode).toBe(2);
+      expect(stderr).toBe('Could not save the JUnit report to locked.xml: permission denied.\n');
+    } finally {
+      await chmod(join(folder, 'locked.xml'), 0o644);
+    }
+  });
+
+  it('gives the reason Node.js gives for other problems', async () => {
+    await write('contractlens.config.yaml', yamlConfig());
+
+    // A path can't contain the character with code 0, so Node.js can't even try to save it.
+    const { exitCode, stderr } = await contractlens(['check', '--junit-report', 'bad\0name.xml']);
+
+    expect(exitCode).toBe(2);
+    expect(stderr).toMatch(/^Could not save the JUnit report to bad.name\.xml: The argument 'path' must be a string, Uint8Array, or URL without null bytes/);
+  });
+
+  describe('refuses report files that would overwrite something, before sending any request', () => {
+    it.each([
+      [
+        ['--junit-report', 'contractlens.config.yaml'],
+        '--junit-report would overwrite the configuration file, contractlens.config.yaml. Choose another file for the report.',
+      ],
+      [
+        ['--json-report', './openapi.yaml'],
+        '--json-report would overwrite the OpenAPI document, openapi.yaml. Choose another file for the report.',
+      ],
+      [
+        ['--json-report', 'report.txt', '--junit-report', 'reports/../report.txt'],
+        '--json-report and --junit-report would both write to report.txt. Choose a different file for each report.',
+      ],
+    ])('%j', async (options, message) => {
+      await write('contractlens.config.yaml', yamlConfig());
+      const contract = await read('openapi.yaml');
+
+      expect(await contractlens(['check', ...options])).toEqual({ exitCode: 2, stdout: '', stderr: `${message}\n` });
+      expect(server.received).toEqual([]);
+      expect(await read('openapi.yaml')).toBe(contract);
+      expect(await read('contractlens.config.yaml')).toBe(yamlConfig());
+    });
+
+    it.runIf(process.platform === 'win32' || process.platform === 'darwin')(
+      'including paths written in other letter cases, on Windows and macOS, where they name the same file',
+      async () => {
+        await write('contractlens.config.yaml', yamlConfig());
+
+        const { exitCode, stderr } = await contractlens(['check', '--json-report', 'OpenAPI.YAML']);
+
+        expect(exitCode).toBe(2);
+        expect(stderr).toBe('--json-report would overwrite the OpenAPI document, OpenAPI.YAML. Choose another file for the report.\n');
+      },
     );
   });
 });

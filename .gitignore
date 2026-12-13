@@ -10,5 +10,8 @@ coverage/
 # Package archives created by `npm pack`.
 *.tgz
 
+# Reports saved with --json-report and --junit-report, as in examples/ci/README.md.
+reports/
+
 # npm error logs.
 npm-debug.log*
