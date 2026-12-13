@@ -7,7 +7,7 @@
  * it needs network access, because npm installs the package's dependencies.
  */
 import { exec } from 'node:child_process';
-import { copyFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -70,9 +70,10 @@ beforeAll(async () => {
   await mkdir(project);
 
   await mustRun('npm run build', root);
-  // npm pack writes the .tgz file into the repository, so move it away right after.
-  const [packed] = JSON.parse(await mustRun('npm pack --json', root)) as [{ filename: string; files: { path: string }[] }];
-  await rename(join(root, packed.filename), join(workFolder, packed.filename));
+  // Pack straight into the temporary folder. Moving the file there afterwards fails when the
+  // two folders are on different drives, as on GitHub's Windows runners.
+  const packOutput = await mustRun(`npm pack --json --pack-destination "${workFolder}"`, root);
+  const [packed] = JSON.parse(packOutput) as [{ filename: string; files: { path: string }[] }];
   packedFiles = packed.files.map((file) => file.path);
 
   await writeFile(
@@ -212,7 +213,8 @@ describe('the library', () => {
     const script = ['(async () => {', checkScript('const { loadOpenApiDocument, validateResponse } = require("contractlens");'), '})();'];
     await writeFile(join(project, 'check.cjs'), script.join('\n'));
 
-    expect(await run('node check.cjs', project)).toEqual({ exitCode: 0, stdout: expected, stderr: '' });
+    // Node.js 22.12 warns that require() loading an ES module is experimental. Later versions don't.
+    expect(await run('node --disable-warning=ExperimentalWarning check.cjs', project)).toEqual({ exitCode: 0, stdout: expected, stderr: '' });
   });
 
   it('gives TypeScript users types', async () => {
